@@ -5352,6 +5352,7 @@ window.uiConfirm = function (message) {
 
   window.bmiRender = function () {
     if (!bmiData) return;
+    try {
     const songs = bmiData.songs;
     const q = ($('bmiSearch').value || '').toLowerCase();
     const artF = $('bmiArtistF').value;
@@ -5385,6 +5386,7 @@ window.uiConfirm = function (message) {
     $('bmiFilterCount').textContent = 'showing ' + idxs.length;
 
     const rows = idxs.map(function (i) {
+      try {
       const s = songs[i];
       const iss = bmiIssues(s);
       const svCls = /^reconciled$/i.test(s.songview || '') ? 'ok' : (s.songview ? 'bad' : 'other');
@@ -5401,9 +5403,15 @@ window.uiConfirm = function (message) {
         '<td>' + bmiEsc(s.time) + '</td><td>' + bmiEsc(s.liveDate) + '</td><td>' + bmiEsc(s.isrc) + '</td>' +
         '<td>' + bmiEsc(s.regTitle) + '</td><td>' + bmiEsc((s.regArtists || []).join(', ')) + '</td>' +
         '</tr>';
+      } catch (rowErr) {
+        return '<tr style="color:var(--err)"><td colspan="17">⚠ Row ' + i + ' failed to render (' + bmiEsc(rowErr.message) + ') — the record has bad data; click it is not possible here, check master-songs.json for this row.</td></tr>';
+      }
     });
     $('bmiBody').innerHTML = rows.join('') ||
       '<tr><td colspan="17" style="color:var(--muted);padding:14px">No songs match.</td></tr>';
+    } catch (renderErr) {
+      $('bmiBody').innerHTML = '<tr><td colspan="17" style="color:var(--err);padding:14px">Publishing catalog failed to render: ' + bmiEsc(renderErr.message) + ' — click Reload. If it keeps happening, tell Claude so the bad record can be found and fixed instead of breaking this page again.</td></tr>';
+    }
   };
 
   // ----- row editor -----
@@ -5476,6 +5484,11 @@ window.uiConfirm = function (message) {
     const i = parseInt($('bmiEdIdx').value, 10);
     const s = bmiData.songs[i];
     if (!s) return;
+    const mp3Chk = $('bmiEdMp3').value.trim();
+    if (isDropboxFolderLink(mp3Chk)) {
+      toast('That MP3 link is a Dropbox FOLDER link (/scl/fo/), not a file link — right-click the file itself in Dropbox and copy ITS link (/scl/fi/...)', true);
+      return;
+    }
     s.title = $('bmiEdSong').value.trim(); s.artist = $('bmiEdArtist').value.trim();
     s.album = $('bmiEdAlbum').value.trim(); s.track = $('bmiEdTrack').value.trim();
     s.unique = ($('bmiEdUnq').value.trim()).toUpperCase();
@@ -5566,6 +5579,29 @@ window.uiConfirm = function (message) {
     reader.readAsDataURL(file);
   };
 
+  function safeImgExt(file) {
+    // Trust the filename's extension only if it is one we recognize --
+    // a file with no dot at all (e.g. "my-cover" with no suffix) used to make
+    // this ext computation swallow the WHOLE filename, producing paths like
+    // "...-cover.my-cover" that GitHub then served with the wrong content
+    // type and broke the image everywhere. Fall back to the browser-reported
+    // MIME type (same approach bmiEdPreviewCover already used safely), then PNG.
+    if (file && file.name) {
+      const dot = file.name.lastIndexOf('.');
+      if (dot > 0 && dot < file.name.length - 1) {
+        const fromName = file.name.slice(dot + 1).toLowerCase();
+        if (['png', 'jpg', 'jpeg', 'webp', 'gif'].indexOf(fromName) !== -1) {
+          return fromName === 'jpeg' ? 'jpg' : fromName;
+        }
+      }
+    }
+    const type = (file && file.type || '').toLowerCase();
+    if (type.indexOf('webp') !== -1) return 'webp';
+    if (type.indexOf('gif') !== -1) return 'gif';
+    if (type.indexOf('jpeg') !== -1 || type.indexOf('jpg') !== -1) return 'jpg';
+    return 'png';
+  }
+
   async function bmiUploadImage(file, repoName, filename) {
     const b64 = await new Promise((res,rej) => { const r=new FileReader(); r.onload=()=>res(r.result.split(',')[1]); r.onerror=rej; r.readAsDataURL(file); });
     const path = 'images/covers/' + filename;
@@ -5604,6 +5640,14 @@ window.uiConfirm = function (message) {
     if (v === '__new__') $('bmiAddAlbumNew').focus();
   };
 
+  function isDropboxFolderLink(url) {
+    // Same mistake that broke Blitzen's Got the Blues and I Freeze (Acoustic):
+    // a Dropbox FOLDER share link (/scl/fo/) instead of the file's own link
+    // (/scl/fi/). A folder link loads a preview page, not raw audio, so
+    // playback just silently fails on the live site with no error anywhere.
+    return !!url && url.indexOf('dropbox.com') !== -1 && url.indexOf('/scl/fo/') !== -1;
+  }
+
   window.bmiAddSave = async function() {
     const msg = $('bmiAddMsg');
     const title = $('bmiAddTitle').value.trim();
@@ -5616,6 +5660,11 @@ window.uiConfirm = function (message) {
 
     if (!title) { msg.textContent = '✗ Song title required'; msg.style.color='var(--err)'; return; }
     if (!artistId) { msg.textContent = '✗ Artist required'; msg.style.color='var(--err)'; return; }
+    if (isDropboxFolderLink(mp3)) {
+      msg.textContent = '✗ That MP3 link is a Dropbox FOLDER link (/scl/fo/), not a file link — right-click the MP3 itself in Dropbox and copy ITS link (/scl/fi/...)';
+      msg.style.color='var(--err)';
+      return;
+    }
 
     msg.textContent = 'Saving...'; msg.style.color='var(--muted)';
 
@@ -5642,13 +5691,13 @@ window.uiConfirm = function (message) {
         const repoName = artist.githubRepo.replace(/^.*\//,'');
         if (window._bmiAddCoverFile) {
           msg.textContent = 'Uploading song art...'; msg.style.color='var(--muted)';
-          const ext = window._bmiAddCoverFile.name.split('.').pop().toLowerCase();
+          const ext = safeImgExt(window._bmiAddCoverFile);
           coverImageUrl = await bmiUploadImage(window._bmiAddCoverFile, repoName, newId+'-cover.'+ext);
         }
         if (window._bmiAddAlbumFile) {
           msg.textContent = 'Uploading album art...'; msg.style.color='var(--muted)';
           const albSlug = artistId+'-'+(album||'album').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-ALBUM-cover';
-          const ext = window._bmiAddAlbumFile.name.split('.').pop().toLowerCase();
+          const ext = safeImgExt(window._bmiAddAlbumFile);
           albumCoverUrl = await bmiUploadImage(window._bmiAddAlbumFile, repoName, albSlug+'.'+ext);
         }
       }
@@ -5718,8 +5767,8 @@ window.uiConfirm = function (message) {
           // Clear isLatest from all songs if setting new one as latest
           if (newSong.isLatest) { asSongs.forEach(s => { s.isLatest = false; s.includeOnHomepage = false; }); }
           // Use relative paths for cover images in songs.json
-          const relCover = coverImageUrl ? 'images/covers/'+newId+'-cover.'+(window._bmiAddCoverFile?.name.split('.').pop()||'png') : '';
-          const relAlbum = albumCoverUrl ? 'images/covers/'+artistId+'-'+(album||'album').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-ALBUM-cover.'+(window._bmiAddAlbumFile?.name.split('.').pop()||'png') : '';
+          const relCover = coverImageUrl ? 'images/covers/'+newId+'-cover.'+safeImgExt(window._bmiAddCoverFile) : '';
+          const relAlbum = albumCoverUrl ? 'images/covers/'+artistId+'-'+(album||'album').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-ALBUM-cover.'+safeImgExt(window._bmiAddAlbumFile) : '';
           asSongs.push({
             id: newId, num: track ? track.padStart(2,'0') : '01',
             title, artist: artist.name, album: album||'',
@@ -5812,6 +5861,15 @@ window.uiConfirm = function (message) {
         if (row.sunoLink)        ms.sunoLink     = row.sunoLink;
         if (row.lyrics)          ms.lyrics       = row.lyrics;
       });
+
+      // bmiEdDelete only removes a row from bmiData.songs in memory. Without this,
+      // the delete never reached master-songs.json -- Save re-read a fresh copy of
+      // the file and only upserted rows still present in bmiData.songs, so a
+      // deleted song just silently came back on every Publishing save.
+      const bmiKeepIds = new Set(bmiData.songs.map(function (row) { return row._masterId || row.id; }));
+      for (let mi = masterSongs.length - 1; mi >= 0; mi--) {
+        if (!bmiKeepIds.has(masterSongs[mi].id)) masterSongs.splice(mi, 1);
+      }
 
       await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/master-songs.json', {
         method: 'PUT',
