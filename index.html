@@ -1359,6 +1359,24 @@ window.uiConfirm = function (message) {
     if (!res.ok) {
       throw new Error((data && data.message) ? data.message : ('GitHub error ' + res.status));
     }
+    // GitHub's Contents API silently omits a file's content once it passes
+    // ~1MB (encoding comes back "none" instead of "base64") -- that's what
+    // turned master-songs.json into "Unexpected end of JSON input" /
+    // "nothing will load" everywhere the app reads it, the moment the
+    // catalog crossed that size. Transparently backfill the real bytes from
+    // the Git Data blobs endpoint (no size cap there) so every existing
+    // call site's normal atob-decode keeps working untouched, for this file
+    // and any other that grows past the limit later.
+    if (data && data.encoding === 'none' && data.sha && /\/contents\//.test(path)) {
+      const m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\//);
+      if (m) {
+        const blob = await gh('/repos/' + m[1] + '/' + m[2] + '/git/blobs/' + data.sha);
+        if (blob && blob.content) {
+          data.content = blob.content;
+          data.encoding = blob.encoding;
+        }
+      }
+    }
     return data;
   }
 
