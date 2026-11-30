@@ -217,6 +217,8 @@
               <input id="edTagline" type="text">
               <label>Genre</label>
               <input id="edGenre" type="text">
+              <label>Sub-label (owner's self-serve fan site, e.g. "stephen-parsons" — leave blank for none)</label>
+              <input id="edSubLabelId" type="text" placeholder="e.g. stephen-parsons">
               <div class="toggles">
                 <label class="chk"><input type="checkbox" id="edActive"> Active</label>
                 <label class="chk"><input type="checkbox" id="edHome"> Show on label homepage</label>
@@ -229,6 +231,7 @@
               <div class="after-save hidden" id="afterSave">
                 <p>Saved. The change is in the master data — publish it live when ready:</p>
                 <button class="btn btn-blue" onclick="window.publishAfterSave()">Rebuild this artist's site + homepage (LIVE)</button>
+                <button class="btn btn-ghost" onclick="window.publishSubLabel()">Rebuild sub-label fan site (LIVE)</button>
               </div>
             </div>
             <div id="edMusic" style="margin-top:18px"></div>
@@ -1132,6 +1135,15 @@
           </div>
         </div>
 
+        <div style="margin-bottom:10px">
+          <label>Stephen Parsons sub-label site</label>
+          <select id="bmiEdSubLabelOverride" style="margin-top:4px">
+            <option value="">Default (follow the artist's own setting)</option>
+            <option value="include">Force include on his site</option>
+            <option value="exclude">Force exclude from his site</option>
+          </select>
+        </div>
+
         <div style="font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--warn);margin-bottom:6px">Suno / Creative</div>
         <div style="margin-bottom:10px">
           <label>Suno style prompt</label>
@@ -1583,6 +1595,7 @@ window.uiConfirm = function (message) {
     $('edActive').checked = a.active !== false;
     $('edHome').checked = a.includeOnLabelHome !== false;
     $('edRadio').checked = a.includeOnRadio !== false;
+    $('edSubLabelId').value = a.subLabelId || '';
     $('afterSave').classList.add('hidden');
     $('saveMsg').textContent = '';
     renderMusic(a).then(() => window.renderCatalog());
@@ -2417,6 +2430,11 @@ window.uiConfirm = function (message) {
       a.active = $('edActive').checked;
       a.includeOnLabelHome = $('edHome').checked;
       a.includeOnRadio = $('edRadio').checked;
+      a.subLabelId = $('edSubLabelId').value.trim();
+      if (a.subLabelId && !a.subLabelName) {
+        a.subLabelName = a.subLabelId.replace(/-/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); });
+      }
+      if (!a.subLabelId) a.subLabelName = '';
 
       const body = {
         message: 'HTR Studio: update ' + selectedId + ' (tagline/genre/flags)',
@@ -2443,6 +2461,21 @@ window.uiConfirm = function (message) {
       await dispatch('build-artist.yml', { artist_id: selectedId, dry_run: 'false' });
       await dispatch('publish-homepage.yml', { dry_run: 'false' });
       toast('Publishing... check Recent runs on the Dashboard.');
+      $('afterSave').classList.add('hidden');
+      showTab('dashboard');
+      startPolling();
+    } catch (e) {
+      toast('Dispatch failed: ' + e.message, true);
+    }
+  };
+
+  window.publishSubLabel = async function () {
+    const labelId = $('edSubLabelId').value.trim();
+    if (!labelId) { toast('No sub-label set for this artist.', true); return; }
+    if (!await uiConfirm('Rebuild the "' + labelId + '" sub-label fan site now?')) return;
+    try {
+      await dispatch('build-sublabel.yml', { label_id: labelId, dry_run: 'false' });
+      toast('Sub-label site rebuilding... check Recent runs on the Dashboard.');
       $('afterSave').classList.add('hidden');
       showTab('dashboard');
       startPolling();
@@ -5467,6 +5500,10 @@ window.uiConfirm = function (message) {
     window._bmiEdAlbumCoverUrl = s.albumCover || '';
     if ($('bmiEdCoverThumb')) { $('bmiEdCoverThumb').src = s.coverImage || ''; $('bmiEdCoverThumb').style.display = s.coverImage ? 'block' : 'none'; }
     if ($('bmiEdAlbumThumb')) { $('bmiEdAlbumThumb').src = s.albumCover || ''; $('bmiEdAlbumThumb').style.display = s.albumCover ? 'block' : 'none'; }
+    {
+      const ov = (s.subLabelOverrides || {})['stephen-parsons'];
+      $('bmiEdSubLabelOverride').value = ov === true ? 'include' : (ov === false ? 'exclude' : '');
+    }
     $('bmiEditor').classList.remove('hidden');
     $('bmiEditor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
@@ -5519,6 +5556,15 @@ window.uiConfirm = function (message) {
     s.releaseId = $('bmiEdRel').value.trim(); s.upc = $('bmiEdUpc').value.trim();
     s.isrc = $('bmiEdIsrc').value.trim(); s.regTitle = $('bmiEdRegTitle').value.trim();
     s.regArtists = $('bmiEdRegArtists').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    {
+      const sel = $('bmiEdSubLabelOverride').value;
+      if (sel === 'include' || sel === 'exclude') {
+        s.subLabelOverrides = s.subLabelOverrides || {};
+        s.subLabelOverrides['stephen-parsons'] = (sel === 'include');
+      } else if (s.subLabelOverrides) {
+        delete s.subLabelOverrides['stephen-parsons'];
+      }
+    }
     // New fields
     s.mp3Url       = $('bmiEdMp3').value.trim();
     s.wavUrl       = $('bmiEdWav').value.trim();
