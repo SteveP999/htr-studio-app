@@ -4501,20 +4501,33 @@ window.uiConfirm = function (message) {
     }
   };
 
+  const eaIndexLocks = {};
+  function eaWithRepoLock(repo, fn) {
+    const prev = eaIndexLocks[repo] || Promise.resolve();
+    const run = prev.then(fn, fn);
+    eaIndexLocks[repo] = run.catch(function () {});
+    return run;
+  }
+
   async function eaBustCache(a, key, assetPath, v) {
     // Patch the artist's own index.html so its reference to this asset
-    // carries a fresh version tag \u2014 forces browsers/CDN to fetch the new bytes
-    // instead of serving a cached copy at the same fixed URL.
-    try {
-      const f = await gh('/repos/' + a.githubRepo + '/contents/index.html');
-      const text = b64decode(f.content);
-      const esc = assetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(esc + '(\\?v=\\d+)?', 'g');
-      const next = text.replace(re, assetPath + '?v=' + v);
-      if (next !== text) {
-        await putFile(a.githubRepo, 'index.html', b64encode(next), 'HTR Studio: cache-bust ' + key + ' for ' + a.id);
-      }
-    } catch (e) { /* non-fatal \u2014 the new image is already uploaded and live */ }
+    // carries a fresh version tag -- forces browsers/CDN to fetch the new
+    // bytes instead of serving a cached copy at the same fixed URL.
+    // Serialized per repo: replacing several assets back-to-back would
+    // otherwise race on the same index.html read-modify-write and clobber
+    // each other's version tags.
+    await eaWithRepoLock(a.githubRepo, async function () {
+      try {
+        const f = await gh('/repos/' + a.githubRepo + '/contents/index.html');
+        const text = b64decode(f.content);
+        const esc = assetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(esc + '(\\?v=\\d+)?', 'g');
+        const next = text.replace(re, assetPath + '?v=' + v);
+        if (next !== text) {
+          await putFile(a.githubRepo, 'index.html', b64encode(next), 'HTR Studio: cache-bust ' + key + ' for ' + a.id);
+        }
+      } catch (e) { /* non-fatal -- the new image is already uploaded and live */ }
+    });
 
     // The homepage roster card always points at the same roster-photo path,
     // so give it the same version bump via assetVersion (read by homepage-app.js).
