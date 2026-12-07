@@ -4487,16 +4487,58 @@ window.uiConfirm = function (message) {
     $('eaAssetStatus').textContent = 'Uploading ' + key + '…';
     try {
       const b64 = await fileToBase64(file);
-      await putFile(a.githubRepo, dir + a.id + suffix, b64, 'HTR Studio: replace ' + key + ' for ' + a.id);
+      const v = Date.now();
+      const assetPath = dir + a.id + suffix;
+      await putFile(a.githubRepo, assetPath, b64, 'HTR Studio: replace ' + key + ' for ' + a.id);
       if (roster) await putFile(OWNER + '/' + LABEL_REPO_NAME, 'Roster Photos/' + a.id + '/' + a.id + '-' + key + '.png', b64, 'HTR roster: ' + a.id + ' ' + key);
+      await eaBustCache(a, key, assetPath, v);
       inp.value = '';
-      $('eaAssetStatus').textContent = key + ' replaced and live. Hard-refresh the site to see it.';
+      $('eaAssetStatus').textContent = key + ' replaced and live now \u2014 no hard-refresh needed.';
       toast(key + ' replaced');
     } catch (e) {
       $('eaAssetStatus').textContent = '';
       toast('Failed: ' + e.message, true);
     }
   };
+
+  async function eaBustCache(a, key, assetPath, v) {
+    // Patch the artist's own index.html so its reference to this asset
+    // carries a fresh version tag \u2014 forces browsers/CDN to fetch the new bytes
+    // instead of serving a cached copy at the same fixed URL.
+    try {
+      const f = await gh('/repos/' + a.githubRepo + '/contents/index.html');
+      const text = b64decode(f.content);
+      const esc = assetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(esc + '(\\?v=\\d+)?', 'g');
+      const next = text.replace(re, assetPath + '?v=' + v);
+      if (next !== text) {
+        await putFile(a.githubRepo, 'index.html', b64encode(next), 'HTR Studio: cache-bust ' + key + ' for ' + a.id);
+      }
+    } catch (e) { /* non-fatal \u2014 the new image is already uploaded and live */ }
+
+    // The homepage roster card always points at the same roster-photo path,
+    // so give it the same version bump via assetVersion (read by homepage-app.js).
+    if (key === 'roster-photo') {
+      try {
+        const af = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/artists.json');
+        const list = JSON.parse(b64decode(af.content));
+        const rec = list.find(function (x) { return x.id === a.id; });
+        if (rec) {
+          rec.assetVersion = v;
+          await putFile(OWNER + '/' + REPO, 'data/artists.json', b64encode(JSON.stringify(list, null, 2)), 'HTR Studio: bump assetVersion for ' + a.id);
+        }
+      } catch (e) {}
+      try {
+        const hf = await gh('/repos/' + OWNER + '/' + LABEL_REPO_NAME + '/contents/homepage-data.json');
+        const hdata = JSON.parse(b64decode(hf.content));
+        const hrec = (hdata.featuredArtists || []).find(function (x) { return x.id === a.id; });
+        if (hrec) {
+          hrec.assetVersion = v;
+          await putFile(OWNER + '/' + LABEL_REPO_NAME, 'homepage-data.json', b64encode(JSON.stringify(hdata, null, 2)), 'HTR Studio: bump assetVersion for ' + a.id);
+        }
+      } catch (e) {}
+    }
+  }
 
   // ---------- cover art: album + song (overwrite referenced image in place) ----------
   let eaSongsAll = [];
