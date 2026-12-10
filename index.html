@@ -5307,6 +5307,12 @@ window.uiConfirm = function (message) {
   let bmiSha = null;
   let bmiDirty = false;
   let bmiChanges = [];
+  // Explicit list of master-song ids deleted via bmiEdDelete this session.
+  // Save only removes THESE from master-songs.json -- it must never infer a
+  // delete just because a song's id isn't in the in-memory bmiData.songs
+  // snapshot, since that snapshot goes stale the moment Add Song (or anything
+  // else) touches master-songs.json while Publishing is sitting open loaded.
+  let bmiPendingDeletes = [];
 
   // Publishing reads from master-songs.json — single source of truth
   // bmiData.songs maps master fields to the Publishing table format
@@ -5401,6 +5407,7 @@ window.uiConfirm = function (message) {
       bmiRenderNotes();
       bmiLoaded = true;
       bmiDirty = false;
+      bmiPendingDeletes = [];
       $('bmiSaveBtn').disabled = true;
       const sel = $('bmiArtistF');
       const cur = sel.value;
@@ -5646,6 +5653,7 @@ window.uiConfirm = function (message) {
     const s = bmiData.songs[i];
     if (!s) return;
     if (!await uiConfirm('Delete "' + s.title + '" (' + s.artist + ') from the catalog?')) return;
+    bmiPendingDeletes.push(s._masterId || s.id);
     bmiData.songs.splice(i, 1);
     bmiMarkDirty();
     window.bmiEdClose();
@@ -5979,13 +5987,18 @@ window.uiConfirm = function (message) {
         if (row.lyrics)          ms.lyrics       = row.lyrics;
       });
 
-      // bmiEdDelete only removes a row from bmiData.songs in memory. Without this,
-      // the delete never reached master-songs.json -- Save re-read a fresh copy of
-      // the file and only upserted rows still present in bmiData.songs, so a
-      // deleted song just silently came back on every Publishing save.
-      const bmiKeepIds = new Set(bmiData.songs.map(function (row) { return row._masterId || row.id; }));
-      for (let mi = masterSongs.length - 1; mi >= 0; mi--) {
-        if (!bmiKeepIds.has(masterSongs[mi].id)) masterSongs.splice(mi, 1);
+      // Only remove songs the user explicitly deleted via bmiEdDelete this
+      // session -- NEVER infer a delete from "not in bmiData.songs", because
+      // bmiData.songs is a snapshot taken whenever Publishing was last loaded
+      // and goes stale the moment Add Song (or anything else) adds to
+      // master-songs.json while Publishing sits open. Diffing against that
+      // stale snapshot silently deleted songs added elsewhere in the meantime
+      // (confirmed: "You Don't Have To Know" for Steve Scott, Dec 10 2026).
+      if (bmiPendingDeletes.length) {
+        const delIds = new Set(bmiPendingDeletes);
+        for (let mi = masterSongs.length - 1; mi >= 0; mi--) {
+          if (delIds.has(masterSongs[mi].id)) masterSongs.splice(mi, 1);
+        }
       }
 
       await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/master-songs.json', {
@@ -5993,6 +6006,7 @@ window.uiConfirm = function (message) {
         body: { message: 'HTR Studio: Publishing update', content: b64encode(JSON.stringify(masterSongs, null, 2)), sha: f.sha }
       });
 
+      bmiPendingDeletes = [];
       bmiDirty = false;
       $('bmiUnreg').value = '';
       $('bmiNotes').value = '';
