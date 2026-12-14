@@ -152,7 +152,7 @@
     }
   }
   function itemFrom(x) {
-    const it = { name: x.name || nameOf(x.src || ''), src: x.src || null, kind: x.kind || kindOf(x.name || nameOf(x.src || '')), start: x.start == null ? null : +x.start, url: x.src ? dbx(x.src) : null };
+    const it = { name: x.name || nameOf(x.src || ''), src: x.src || null, kind: x.kind || kindOf(x.name || nameOf(x.src || '')), start: x.start == null ? null : +x.start, trimIn: x.trimIn ? +x.trimIn : 0, url: x.src ? dbx(x.src) : null };
     mount(it); return it;
   }
   function allItems() { return [].concat(S.bg['16'], S.bg['9'], [S.end['16'], S.end['9'], S.logo['16'], S.logo['9']].filter(Boolean)); }
@@ -230,19 +230,27 @@
     const want = new Map(), xf = S.cfg.crossfade, total = totalOverride != null ? totalOverride : S.total;
     const seeking = [];
     fmts.forEach((f) => {
-      segsFor(S.bg[f], total).forEach((g) => { if (g.b.kind === 'video' && t >= g.s - xf && t < g.e + xf) want.set(g.b, g); });
+      const singleSpan = S.bg[f].length === 1; // one video covering the whole song: hold its last frame instead of looping
+      segsFor(S.bg[f], total).forEach((g) => { if (g.b.kind === 'video' && t >= g.s - xf && t < g.e + xf) want.set(g.b, Object.assign({ single: singleSpan }, g)); });
       const ec = S.end[f];
-      if (ec && ec.kind === 'video' && S.total && t >= S.total - S.cfg.endFade - 1) want.set(ec, { s: S.total - S.cfg.endFade });
+      if (ec && ec.kind === 'video' && S.total && t >= S.total - S.cfg.endFade - 1) want.set(ec, { s: S.total - S.cfg.endFade, single: false });
     });
     allItems().forEach((b) => {
       if (b.kind !== 'video' || !b.el || !b.ready) return;
       const v = b.el, g = want.get(b);
       if (!g) { if (!v.paused) v.pause(); return; }
       const d = v.duration || 0; if (!d) return;
-      const lt = Math.max(0, t - g.s) % d, diff = Math.abs(v.currentTime - lt);
+      v.loop = !g.single;
+      const trimIn = g.single ? (b.trimIn || 0) : 0;
+      const raw = trimIn + Math.max(0, t - g.s);
+      const holdEnd = Math.max(0, d - 1 / 30);
+      const atHoldEnd = g.single && raw >= holdEnd;
+      const lt = g.single ? Math.min(raw, holdEnd) : (raw % d);
+      const diff = Math.abs(v.currentTime - lt);
       if (playing) {
-        if (v.paused) v.play().catch(() => { });
-        if (diff > 0.35 && diff < d - 0.35) { v.currentTime = lt; seeking.push(v); }
+        if (v.paused && !atHoldEnd) v.play().catch(() => { });
+        if (atHoldEnd) { if (diff > 0.05) { v.currentTime = lt; seeking.push(v); } }
+        else if (diff > 0.35 && diff < d - 0.35) { v.currentTime = lt; seeking.push(v); }
       } else {
         if (!v.paused) v.pause();
         if (diff > 0.04) { v.currentTime = lt; seeking.push(v); }
@@ -1198,6 +1206,7 @@
         + ' <span class="mv-dim">' + (b.src ? 'Dropbox' : 'local file') + '</span>';
       return '<div class="mv-bg">' + th + '<div class="mv-bgn"><div title="' + esc(b.name) + '">' + esc(b.name) + '</div>' + state + '</div>'
         + '<input class="mv-bgt" data-bgt="' + i + '" value="' + (b.start == null ? '' : fmtT(b.start)) + '" placeholder="auto" title="Start time M:SS (blank = auto)">'
+        + (b.kind === 'video' ? '<button class="mv-ib" data-bgalign="' + i + '" title="Line up this video\u2019s own audio with the song\u2019s start, more precisely than the 1-second start field"' + (b.trimIn ? ' style="color:var(--ok)"' : '') + '>' + (b.trimIn ? '\u2713 ' + b.trimIn.toFixed(2) + 's' : '\u21C6 Align') + '</button>' : '')
         + (i ? '<button class="mv-ib" data-bgup="' + i + '" title="Move up">&#8593;</button>' : '')
         + '<button class="mv-ib" data-bgrm="' + i + '" title="Remove">&#10005;</button></div>';
     }).join('') : '<div class="mv-dim">No ' + (S.fmt === '16' ? '16:9' : '9:16') + ' backgrounds yet \u2014 add your video or images below' + (S.dirFiles.length ? ', or click one in the folder list above' : '') + '.</div>';
@@ -1342,7 +1351,7 @@
   }
   async function saveSetup() {
     if (!S.song) return toast('Pick a song first', true);
-    const pack = (it) => (it ? { name: it.name, src: it.src || null, kind: it.kind, start: it.start == null ? null : Math.round(it.start * 10) / 10 } : null);
+    const pack = (it) => (it ? { name: it.name, src: it.src || null, kind: it.kind, start: it.start == null ? null : Math.round(it.start * 10) / 10, trimIn: it.trimIn ? Math.round(it.trimIn * 100) / 100 : 0 } : null);
     const data = { version: 1, song: S.song.id, updated: new Date().toISOString(), cfg: S.cfg,
       bg: { '16': S.bg['16'].map(pack), '9': S.bg['9'].map(pack) }, end: { '16': pack(S.end['16']), '9': pack(S.end['9']) },
       logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) },
@@ -1379,6 +1388,78 @@
     const buf = await AC.decodeAudioData(ab);
     decoded = { url: url, buf: buf };
     return buf;
+  }
+
+  // --- Align background video audio to the song's start -------------------
+  // Downmix to mono and block-average |amplitude| down to a low sample rate so
+  // cross-correlation is fast and robust to small pitch/encoding differences.
+  function monoDownsample(buf, targetRate, maxSeconds) {
+    const sr = buf.sampleRate, ch = buf.numberOfChannels;
+    const nSamp = Math.min(buf.length, maxSeconds ? Math.round(maxSeconds * sr) : buf.length);
+    const block = Math.max(1, Math.round(sr / targetRate));
+    const outLen = Math.ceil(nSamp / block);
+    const out = new Float32Array(outLen);
+    const chans = []; for (let c2 = 0; c2 < ch; c2++) chans.push(buf.getChannelData(c2));
+    for (let i = 0; i < outLen; i++) {
+      const start = i * block, end = Math.min(nSamp, start + block);
+      let sum = 0, n = 0;
+      for (let j = start; j < end; j++) {
+        let s = 0; for (let c2 = 0; c2 < ch; c2++) s += Math.abs(chans[c2][j]);
+        sum += s / ch; n++;
+      }
+      out[i] = n ? sum / n : 0;
+    }
+    return { data: out, rate: targetRate };
+  }
+  // Slide a short reference fingerprint (the song's first ~refSeconds) across the
+  // video's own audio envelope and find the offset with the best normalized match.
+  // Returns { offset: seconds into videoBuf where the song's start lines up, score: 0..1 confidence } or null.
+  function findAudioOffset(videoBuf, songBuf) {
+    const rate = 200, refSeconds = 10, searchSeconds = 60;
+    const ref = monoDownsample(songBuf, rate, refSeconds).data;
+    const haystack = monoDownsample(videoBuf, rate, searchSeconds).data;
+    if (ref.length < 10 || haystack.length < ref.length) return null;
+    // normalize both to zero-mean / unit-energy for a stable correlation score
+    function norm(a) {
+      let m = 0; for (let i = 0; i < a.length; i++) m += a[i]; m /= a.length;
+      const b = new Float32Array(a.length); let e = 0;
+      for (let i = 0; i < a.length; i++) { b[i] = a[i] - m; e += b[i] * b[i]; }
+      return { b: b, e: Math.sqrt(e) || 1 };
+    }
+    const r = norm(ref);
+    let best = -1, bestI = 0;
+    for (let off = 0; off <= haystack.length - r.b.length; off++) {
+      let dot = 0, e2 = 0;
+      for (let i = 0; i < r.b.length; i++) { const h = haystack[off + i]; dot += h * r.b[i]; e2 += h * h; }
+      const denom = (Math.sqrt(e2) || 1) * r.e;
+      const score = dot / denom;
+      if (score > best) { best = score; bestI = off; }
+    }
+    return { offset: bestI / rate, score: Math.max(0, Math.min(1, best)) };
+  }
+  async function alignBgToSong(idx, btnEl) {
+    const b = S.bg[S.fmt][idx];
+    if (!b || b.kind !== 'video' || !b.el) return;
+    const prevLabel = btnEl ? btnEl.textContent : '';
+    if (btnEl) { btnEl.textContent = '\u22EF aligning\u2026'; btnEl.disabled = true; }
+    try {
+      const songBuf = await decodeSong();
+      const vUrl = b.url || b.src;
+      const ab = await (await fetch(vUrl, vUrl.startsWith('blob:') ? {} : { cache: 'no-store' })).arrayBuffer();
+      const videoBuf = await AC.decodeAudioData(ab.slice(0));
+      const res = findAudioOffset(videoBuf, songBuf);
+      if (!res || res.score < 0.2) {
+        alert('Couldn\u2019t find a confident audio match for this video. You can still set the start time manually.');
+        return;
+      }
+      b.trimIn = Math.max(0, Math.round(res.offset * 100) / 100);
+      S.dirty = true;
+      renderBg();
+    } catch (err) {
+      alert('Align failed: ' + (err && err.message ? err.message : err));
+    } finally {
+      if (btnEl && btnEl.isConnected === false) { /* re-rendered already */ }
+    }
   }
   function setRenderMsg(t) { const e = $('mvRenderMsg'); if (e) e.textContent = t; }
   // position in the song while recording = the audio clock, the same clock the recorded sound runs on
@@ -2066,6 +2147,7 @@
       if (ln) { S.sel = +ln.dataset.ev; ln.parentNode.querySelectorAll('.mv-line.pick').forEach((r) => r.classList.remove('pick')); ln.classList.add('pick'); return; }
       const up = e.target.closest('[data-bgup]'); if (up) { const l = S.bg[S.fmt], i = +up.dataset.bgup; l.splice(i - 1, 0, l.splice(i, 1)[0]); S.dirty = true; renderBg(); return; }
       const rm = e.target.closest('[data-bgrm]'); if (rm) { S.bg[S.fmt].splice(+rm.dataset.bgrm, 1); S.dirty = true; renderBg(); return; }
+      const al = e.target.closest('[data-bgalign]'); if (al) { alignBgToSong(+al.dataset.bgalign, al); return; }
       const ch = e.target.closest('[data-fi]'); if (ch) { useFolderFile(+ch.dataset.fi, e.shiftKey); return; }
     });
     root.addEventListener('input', (e) => {
