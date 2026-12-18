@@ -600,6 +600,7 @@
           <button class="btn btn-ghost" onclick="window.edDownloadTxt()">Download .txt</button>
           <button class="btn btn-ghost" onclick="window.edAddLine()">+ Add line</button>
           <button class="btn btn-ghost" onclick="window.edAddSection()">+ Add section</button>
+          <button class="btn btn-ghost" title="Remove every [bracketed] tag except [Start] and [End] - drops section-only lines, strips inline brackets from lyric lines" onclick="window.edStripTags()">Strip bracket tags</button>
           <span id="edStatus" class="sub"></span>
         </div>
       </div>
@@ -4171,6 +4172,29 @@ window.uiConfirm = function (message) {
     edLines.splice(j, 1); edRender();
   };
   window.edRemove = function (i) { edPush(); edLines.splice(i, 1); if (edSel >= edLines.length) edSel = -1; edRender(); };
+  window.edStripTags = function () {
+    edPush();
+    let removedSections = 0, cleanedLines = 0, droppedEmpty = 0;
+    const kept = [];
+    edLines.forEach((l) => {
+      const lower = l.text.toLowerCase();
+      if (l.marker) {
+        if (lower === '[start]' || lower === '[end]') { kept.push(l); }
+        else { removedSections++; }
+        return;
+      }
+      const stripped = l.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (stripped !== l.text) cleanedLines++;
+      if (!stripped) { droppedEmpty++; return; }
+      l.text = stripped;
+      kept.push(l);
+    });
+    edLines = kept;
+    edEnsureAnchors();
+    edSel = -1;
+    edRender();
+    toast('Stripped ' + removedSections + ' section tag' + (removedSections === 1 ? '' : 's') + ', cleaned ' + cleanedLines + ' line' + (cleanedLines === 1 ? '' : 's') + (droppedEmpty ? ', dropped ' + droppedEmpty + ' now-empty line' + (droppedEmpty === 1 ? '' : 's') : ''));
+  };
   window.edEditText = function (i) {
     const v = prompt('Edit line', edLines[i].text);
     if (v !== null && v.trim()) { edPush(); edLines[i].text = v.trim(); edLines[i].marker = /^\[.*\]$/.test(v.trim()); edRender(); }
