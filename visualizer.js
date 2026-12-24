@@ -391,5 +391,7 @@
       if (x1 < 0) return im; const X = x0 / k, Y = y0 / k, cw = (x1 - x0 + 1) / k, ch = (y1 - y0 + 1) / k, s = Math.min(1, 700 / Math.max(cw, ch)), o = mk(cw * s, ch * s), z = o.getContext('2d'); z.imageSmoothingQuality = 'high'; z.drawImage(im, X, Y, cw, ch, 0, 0, o.width, o.height); o.naturalWidth = o.width; o.naturalHeight = o.height; o.complete = true; return o;
     } catch (e) { return im; }
   }
-  window.HTRViz = { trim: trim, DEF: DEF, LOOK_KEYS: LOOK_KEYS, PRESETS: PRESETS, PARTICLES: PARTICLES, SPECTRA: SPECTRA, BACKS: BACKS, create: create, cleanLine: cleanLine, parseLyrics: parseLyrics, albumKey: albumKey, lookFor: lookFor, pickLook: pickLook };
+  // the Christmas album files every song as "Song by Artist" under "Hello Christmas" - show the real artist
+  function credit(title, artist, artistId) { const m = artistId === 'hello-christmas' && /^(.+) by ([^()]+)$/i.exec(title || ''); return m ? { title: m[1], artist: m[2] } : { title: title, artist: artist }; }
+  window.HTRViz = { trim: trim, credit: credit, DEF: DEF, LOOK_KEYS: LOOK_KEYS, PRESETS: PRESETS, PARTICLES: PARTICLES, SPECTRA: SPECTRA, BACKS: BACKS, create: create, cleanLine: cleanLine, parseLyrics: parseLyrics, albumKey: albumKey, lookFor: lookFor, pickLook: pickLook };
 })();

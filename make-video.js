@@ -392,9 +392,9 @@
     ana.getByteFrequencyData(VZB.f); ana.getByteTimeDomainData(VZB.t); VZP.tick(S.cfg, { freq: VZB.f, time: VZB.t, hz: AC.sampleRate / ana.fftSize });
   }
   function vzDraw(ctx, fmt, t, bgT, W, H, scale, total, lyrics) {
-    const s = S.song;
+    const s = S.song, nm = s ? Z.credit(s.title, vzArtistName(), s.artistId) : { title: 'Pick a song', artist: '' };
     VZP.draw(ctx, { W: W, H: H, scale: scale, t: t, bgT: bgT, cfg: S.cfg, lines: S.lines, lyrics: !!lyrics && S.lines.length > 0, weight: fontWeight(), offset: S.cfg.offset, maxHold: S.cfg.maxHold, total: S.total,
-      title: s ? s.title : 'Pick a song', artist: vzArtistName(), album: s && !/^singles?$/i.test(s.album || '') ? s.album : '', albumArt: okImg(AUTO.album), logo: okImg(AUTO.logo),
+      title: nm.title, artist: nm.artist, album: s && !/^singles?$/i.test(s.album || '') ? s.album : '', albumArt: okImg(AUTO.album), logo: okImg(AUTO.logo),
       drawArt: (c, w, h) => { // your backgrounds if you added any, otherwise the song's own cover
         if (S.bg[fmt].some((b) => b.ready)) { drawBackground(c, fmt, bgT, w, h, total); return true; }
         const im = okImg(AUTO.cover); if (!im) return false; VZP.cover(c, im, 0, 0, w, h); return true;
