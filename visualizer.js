@@ -153,6 +153,7 @@
         if (raw[i] > peak) peak = raw[i];
       }
       V.agc += (Math.max(0.35, peak) - V.agc) * (peak > V.agc ? 0.25 : 0.006);
+      const sub = Math.ceil(dt / 0.009), h1 = dt / sub; // small steps, so slow TVs don't blow the springs up
       const st = 90 + 260 * b01, damp = 2 * Math.sqrt(st) * (1.05 - 0.75 * b01);
       for (let i = 0; i < n; i++) {
         let v = 0; const x = raw[i];
@@ -161,14 +162,14 @@
           const rel = clamp((x - V.mn[i]) / Math.max(0.16, V.mx[i] - V.mn[i]), 0, 1.05), abs = clamp(x / V.agc, 0, 1); v = Math.pow(abs, 1.6) * ((1 - b01 * 0.85) + b01 * 0.85 * Math.pow(rel, 1.15) * 1.25);
         } else v = 0.07 + 0.045 * Math.sin(now * 1.4 + i * 0.33) + 0.02 * Math.sin(now * 0.7 - i * 0.6);
         v = Math.min(1.05, v); // springs: they shoot up, overshoot a hair, and settle - that is the "bounce"
-        V.vel[i] += ((v - V.bars[i]) * st * (v > V.bars[i] ? 2.2 : 0.55) - V.vel[i] * damp) * dt; V.bars[i] = clamp(V.bars[i] + V.vel[i] * dt, 0, 1.12);
+        for (let q = 0; q < sub; q++) { V.vel[i] += ((v - V.bars[i]) * st * (v > V.bars[i] ? 2.2 : 0.55) - V.vel[i] * damp) * h1; V.bars[i] += V.vel[i] * h1; if (V.bars[i] < 0 || V.bars[i] > 1.12) { V.bars[i] = clamp(V.bars[i], 0, 1.12); V.vel[i] = 0; } }
         if (V.bars[i] >= V.caps[i]) { V.caps[i] = V.bars[i]; V.capV[i] = -0.25 * b01; } else { V.capV[i] += 1.5 * dt; V.caps[i] = Math.max(V.bars[i], V.caps[i] - Math.max(0, V.capV[i]) * dt); }
       }
       let b = 0, l = 0, h = 0;
       if (src) { const z = Math.max(2, Math.round(160 / src.hz)); for (let i = 1; i <= z; i++) b += src.freq[i]; b /= z * 255; for (let i = 0; i < n; i++) { l += V.bars[i]; if (i > n * 0.55) h += V.bars[i]; } l /= n; h /= n * 0.45; }
       if (b > V.avg * 1.14 + 0.02 && V.beat < 0.35 && src) { V.beat = 1; V.rings.push(now); if (V.rings.length > 7) V.rings.shift(); }
       V.avg += (b - V.avg) * 0.06; V.beat *= Math.pow(0.02, dt); V.bass += (b - V.bass) * 0.3; V.lvl = l; V.hi = h;
-      [V.bass * 1.05, l * 1.7].forEach((t, i) => { V.nv[i] += ((clamp(t, 0, 1.05) - V.needles[i]) * 120 - V.nv[i] * 13) * dt; V.needles[i] = clamp(V.needles[i] + V.nv[i] * dt, 0, 1.08); });
+      [V.bass * 1.05, l * 1.7].forEach((t, i) => { for (let q = 0; q < sub; q++) { V.nv[i] += ((clamp(t, 0, 1.05) - V.needles[i]) * 120 - V.nv[i] * 13) * h1; V.needles[i] = clamp(V.needles[i] + V.nv[i] * h1, 0, 1.08); } });
       for (let i = 0; i < 128; i++) {
         const w = src && src.time ? (src.time[Math.floor(i * Math.min(src.time.length, 1024) / 128)] - 128) / 128 : 0.05 * Math.sin(i * 0.12 + now * 2);
         V.wave[i] += (w - V.wave[i]) * 0.6;
