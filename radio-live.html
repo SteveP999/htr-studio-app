@@ -60,7 +60,8 @@ function font(n){if(!n||fontsAsked[n])return;fontsAsked[n]=1;const l=document.cr
 const HOUSE={'hello-christmas':'Christmas','lone-star':'Red Dirt','back-porch':'Texas Night','voltage':'Big Stage','velvet-lounge':'Vinyl','neon-nights':'Arcade','horizon':'Dream','spirit-radio':'Dream','retro-gold':'Honky Tonk','sunset-boulevard':'Red Dirt','htr-top-20':'Neon','the-hits':'Neon','open-road':'Texas Night'};
 function setLook(){
   const s=st[si],own=HTRViz.lookFor(looks,tr.artistId,tr.album);
-  const base=Object.assign({},HTRViz.DEF,HTRViz.PRESETS[HOUSE[s.id]||'Glass']); if(!HOUSE[s.id]&&s.color){base.vzAccent=s.color}
+  const base=Object.assign({},HTRViz.DEF,HTRViz.PRESETS[HOUSE[s.id]||'Glass'],{vzArt:'square'}); // the cover is the star: never cropped to a circle unless a saved look says so
+  if(!HOUSE[s.id]&&s.color){base.vzAccent=s.color}
   cfg=Object.assign(base,own,{vzSlot:'brand',vzProg:true}); font(cfg.font);
 }
 function load(play){
