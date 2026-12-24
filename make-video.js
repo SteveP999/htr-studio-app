@@ -57,6 +57,7 @@
     vzDots: ['How many', 0, 150, 5, (v) => String(v)],
     vzPartSize: ['Size', 30, 300, 5, (v) => v + '%'],
     vzPartSpeed: ['Speed', 0, 300, 5, (v) => v + '%'],
+    vzSung: ['Size of the line being sung', 50, 150, 5, (v) => v + '%'],
     vzBounce: ['Bounce', 0, 100, 5, (v) => v + '%'],
     vzBackAmt: ['Backdrop strength', 10, 100, 5, (v) => v + '%'],
     vzFloor: ['Floor bars', 0, 100, 5, (v) => v + '%']
@@ -805,6 +806,9 @@
           <span class="mv-lab">Behind everything</span>
           ${vzSel('vzBack', Z.BACKS)}
           ${slider('vzBackAmt')}${slider('vzFloor')}
+          <span class="mv-lab">Lyrics</span>
+          ${slider('vzSung')}
+          <div class="mv-dim">Long lines split into even rows on their own. To choose where, type a / between the words in the lyric line.</div>
           <span class="mv-lab">Finish</span>
           ${slider('vzGlow')}${slider('vzRadius')}
           <span class="mv-lab">Show</span>
@@ -812,7 +816,7 @@
           ${seg('vzSlot', [['brand', 'Album art + HTR logo'], ['none', 'Hide them']])}
           <span class="mv-lab">Use this look for</span>
           <div class="mv-row"><button class="btn btn-blue mv-sm" id="mvLookArtist">Every song by this artist</button><button class="btn btn-ghost mv-sm" id="mvLookAlbum">Just this album</button></div>
-          <div class="mv-dim">New songs open with it already on, and the radio player uses it too. <a href="radio-live.html" target="_blank" rel="noopener">Open the radio preview</a></div>
+          <div class="mv-dim">New songs open with it already on, and the radio player uses it too. <a href="https://hellotexasrecords.com/visualizer/" target="_blank" rel="noopener">Open the radio preview</a></div>
           </div>
         </div>
         <div class="card mv-card">

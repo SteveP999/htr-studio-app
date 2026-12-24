@@ -11,7 +11,7 @@
     vzAccent: '#ff2d8a', vzAccent2: '#7a1bff', vzBg: '#07070b', vzPanel: 'neon', vzArt: 'square',
     vzSpec: 'bars', vzBarPal: ['#ff2d8a', '#ff8a3d', '#ffd23f', '#7a1bff'], vzBars: 56, vzBounce: 60, vzCaps: true,
     vzBack: 'glow', vzBackAmt: 70, vzPart: 'dots', vzPartPal: ['#ffffff', '#ff2d8a', '#ffd23f'], vzDots: 60, vzPartSize: 100, vzPartSpeed: 100, vzPartFront: false,
-    vzGlow: 18, vzRadius: 22, vzFloor: 60, vzSlot: 'brand', vzProg: true, font: 'Bebas Neue', text: '#ffffff', upper: true
+    vzGlow: 18, vzRadius: 22, vzFloor: 60, vzSlot: 'brand', vzProg: true, vzSung: 100, font: 'Bebas Neue', text: '#ffffff', upper: true
   };
   const LOOK_KEYS = Object.keys(DEF).concat('bold');
   const PARTICLES = [['dots', 'Dots'], ['snow', 'Snowflakes'], ['notes', 'Music notes'], ['stars', 'Lone stars'], ['embers', 'Embers'], ['fireflies', 'Fireflies'],
@@ -179,13 +179,13 @@
     function layout(W, H, o) {
       const m = Math.min(W, H) * 0.04, g = m * 0.5, L = {}, land = W > H, h = {};
       const parts = land ? ['lyr', 'title', 'wave', 'prog', 'ctrl'] : ['title', 'lyr', 'wave', 'prog', 'ctrl'];
-      Object.assign(h, land ? { title: H * 0.16, wave: H * 0.13, prog: H * 0.07, ctrl: H * 0.14 } : { title: Math.min(H * 0.08, 170), wave: Math.min(H * 0.075, 170), prog: Math.min(H * 0.04, 84), ctrl: Math.min(H * 0.08, 170) });
+      Object.assign(h, land ? { title: H * 0.13, wave: H * 0.11, prog: H * (o.buttons ? 0.095 : 0.065), ctrl: H * (o.buttons ? 0.16 : 0.14) } : { title: Math.min(H * 0.07, 150), wave: Math.min(H * 0.065, 150), prog: o.buttons ? Math.min(H * 0.065, 136) : Math.min(H * 0.04, 84), ctrl: o.buttons ? Math.min(H * 0.095, 210) : Math.min(H * 0.08, 170) });
       if (!c.vzProg) delete h.prog; if (c.vzSlot === 'none') delete h.ctrl;
       const use = parts.filter((k) => (k === 'lyr' ? o.lyrics : h[k])), fixed = use.reduce((a, k) => a + (h[k] || 0), 0) + g * (use.length - 1);
       let x, y, w, room;
       const top = m + (o.top || 0);
-      if (land) { const s = Math.min(H - m - top, W * 0.52); L.art = { x: m, y: top + (H - m - top - s) / 2, w: s, h: s }; x = m + s + g * 1.4; w = W - x - m; y = top; room = H - m - top; }
-      else { const s = Math.min(W - 2 * m, W * 0.8, H * 0.45); L.art = { x: (W - s) / 2, y: top, w: s, h: s }; x = m; w = W - 2 * m; y = top + s + g; room = H - m - y; }
+      if (land) { const s = Math.min(H - m - top, W * (o.lyrics ? 0.47 : 0.52)); L.art = { x: m, y: top + (H - m - top - s) / 2, w: s, h: s }; x = m + s + g * 1.4; w = W - x - m; y = top; room = H - m - top; }
+      else { const s = Math.min(W - 2 * m, W * (o.lyrics ? 0.74 : 0.86), H * (o.lyrics ? 0.4 : 0.45)); L.art = { x: (W - s) / 2, y: top, w: s, h: s }; x = m; w = W - 2 * m; y = top + s + g; room = H - m - y; }
       if (o.lyrics) h.lyr = Math.max(H * 0.1, room - fixed); else y += Math.max(0, (room - fixed) / 2);
       use.forEach((k) => { L[k] = { x: x, y: y, w: w, h: h[k] }; y += h[k] + g; });
       return L;
@@ -331,21 +331,43 @@
     function cover(ctx, im, x, y, w, h) { const iw = im.naturalWidth || im.videoWidth || im.width, ih = im.naturalHeight || im.videoHeight || im.height, s = Math.max(w / iw, h / ih); ctx.drawImage(im, x + (w - iw * s) / 2, y + (h - ih * s) / 2, iw * s, ih * s); }
     function art(ctx, r, t, o) {
       const vinyl = c.vzArt === 'vinyl', ax = r.x + r.w / 2, ay = r.y + r.h / 2, path = () => { if (vinyl) { ctx.beginPath(); ctx.arc(ax, ay, r.w / 2, 0, TAU); } else RR(ctx, r.x, r.y, r.w, r.h, c.vzRadius); };
-      ctx.save(); path(); ctx.fillStyle = c.vzBg; ctx.fill(); ctx.clip(); const z = 1 + V.bass * 0.03; ctx.translate(ax, ay); if (vinyl) ctx.rotate(t * 0.5); ctx.scale(z, z); ctx.translate(-r.w / 2, -r.h / 2);
+      ctx.save(); path(); ctx.fillStyle = c.vzBg; ctx.fill(); ctx.clip(); ctx.translate(ax, ay); if (vinyl) ctx.rotate(t * 0.5); // the cover itself never moves with the music (Steve: distracting)
+      ctx.translate(-r.w / 2, -r.h / 2);
       if (!(o.drawArt && o.drawArt(ctx, r.w, r.h, false))) { ctx.fillStyle = palGrad(ctx, [c.vzAccent, c.vzAccent2], 0, 0, r.w, r.h, 1); ctx.fillRect(0, 0, r.w, r.h); if (ready(o.logo)) { const s = r.w * 0.5, q = s * o.logo.naturalHeight / o.logo.naturalWidth; ctx.drawImage(o.logo, (r.w - s) / 2, (r.h - q) / 2, s, q); } }
       ctx.restore(); ctx.save();
       if (vinyl) { ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1.5; for (let i = 0; i < 16; i++) { ctx.beginPath(); ctx.arc(ax, ay, r.w * (0.2 + i * 0.0185), 0, TAU); ctx.stroke(); } ctx.fillStyle = c.vzBg; ctx.beginPath(); ctx.arc(ax, ay, r.w * 0.035, 0, TAU); ctx.fill(); }
-      if (c.vzPanel !== 'none') { path(); glow(ctx, c.vzGlow + V.beat * 26); ctx.strokeStyle = rgba(c.vzAccent, 0.9); ctx.lineWidth = 3; ctx.stroke(); } ctx.restore();
+      if (c.vzPanel !== 'none') { path(); glow(ctx, c.vzGlow); ctx.strokeStyle = rgba(c.vzAccent, 0.9); ctx.lineWidth = 3; ctx.stroke(); } ctx.restore();
+    }
+    // the sung line: biggest type that fits, on 1-3 evenly split rows (a " / " in the timestamps forces the split)
+    const plans = {};
+    function plan(ctx, str, r) {
+      const up = (x) => (c.upper ? x.toUpperCase() : x), key = [c.font, V.wt, c.upper, c.vzSung, Math.round(r.w), Math.round(r.h), str].join('|'); ctx.font = F(100, V.wt);
+      const ok = document.fonts.check(ctx.font); if (plans[key] && plans[key].ok === ok) return plans[key];
+      const W1 = (x) => ctx.measureText(x).width / 100, cap = r.h * 0.3 * (c.vzSung || 100) / 100, bud = r.h * Math.min(0.86, 0.66 * Math.max(1, (c.vzSung || 100) / 100)), forced = str.split(/\s+[\/|]\s+/).map((x) => up(x.trim())).filter(Boolean), words = up(str.replace(/\s+[\/|]\s+/g, ' ')).split(' '); let best = null;
+      const tryRows = (rows) => { const mw = Math.max.apply(null, rows.map(W1)), size = Math.min(cap, r.w * 0.93 / mw, bud / (rows.length * 1.1)), score = size * (1 - 0.05 * (rows.length - 1)); if (!best || score > best.score) best = { rows: rows, size: size, score: score }; };
+      if (forced.length > 1) tryRows(forced);
+      else for (let n = 1; n <= Math.min(4, words.length); n++) { // narrowest width that still fits n rows = the most even split
+        const wrap = (mx) => { const out = []; let l = ''; words.forEach((w) => { const q = l ? l + ' ' + w : w; if (l && W1(q) > mx) { out.push(l); l = w; } else l = q; }); out.push(l); return out; };
+        let lo = 0, hi = W1(words.join(' ')); for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2; if (wrap(m).length <= n && Math.max.apply(null, words.map(W1)) <= m) hi = m; else lo = m; } tryRows(wrap(hi + 0.001));
+      }
+      best.ok = ok; best.h = best.rows.length * best.size * 1.1; best.one = words.join(' '); return (plans[key] = best);
     }
     function lyrics(ctx, r, t, o) {
       const ls = o.lines, hold = o.maxHold || 10; let ci = -1; for (let i = 0; i < ls.length; i++) { if (ls[i].start <= t) ci = i; else break; }
-      const sp = ci < 0 ? -1 : ci - 1 + easeOut((t - ls[ci].start) / 0.45), lit = ci >= 0 && t < Math.min(ls[ci].end, ls[ci].start + hold), size = Math.min(r.h / 6.2, r.w / 11), lh = size * 1.7, cy = r.y + r.h / 2;
-      ctx.save(); RR(ctx, r.x, r.y, r.w, r.h, c.vzRadius); ctx.clip(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let i = 0; i < ls.length; i++) {
-        const d = i - sp, y = cy + d * lh; if (y < r.y - lh || y > r.y + r.h + lh) continue;
-        let s = cleanLine(ls[i].text).replace(/\s+[\/|]\s+/g, ' '); if (!s) continue; if (c.upper) s = s.toUpperCase(); const on = lit && i === ci; fit(ctx, s, on ? size * 1.2 : size, r.w * 0.92, on ? 700 : 400);
-        ctx.globalAlpha = Math.max(0, 1 - Math.abs(d) * 0.28) * (on ? 1 : 0.6); glow(ctx, on ? c.vzGlow : 0); ctx.fillStyle = on ? mixHex(c.vzAccent, '#ffffff', 0.55) : mixHex(c.vzAccent, c.text, 0.5); ctx.fillText(s, r.x + r.w / 2, y);
-      }
+      const cur = Math.max(0, ci), p = ci < 0 ? 0 : easeOut((t - ls[ci].start) / 0.4), small = Math.min(r.h / 8.5, r.w / 15), lh = small * 1.6;
+      const at = (i) => { // 0 = waiting in line, 1 = being sung right now
+        if (i < 0 || i > ci) return 0; const L = ls[i], off = Math.min(L.end, L.start + hold, i + 1 < ls.length ? ls[i + 1].start : 1e9); return easeOut((t - L.start) / 0.35) * (1 - easeOut((t - off) / 0.35));
+      };
+      const hOf = (i) => { const q = plan(ctx, ls[i].text, r); return lh + (q.h + small * 0.7 - lh) * at(i); };
+      ctx.save(); RR(ctx, r.x, r.y, r.w, r.h, c.vzRadius); ctx.clip(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const mx = r.x + r.w / 2;
+      const one = (i, y) => {
+        const e = at(i), q = plan(ctx, ls[i].text, r), d = Math.abs(i - (cur - 1 + (ci < 0 ? 1 : p))), a = Math.max(0, 1 - d * 0.25);
+        if (e < 0.5) { glow(ctx, 0); fit(ctx, q.one, small, r.w * 0.92); ctx.globalAlpha = a * 0.62 * (1 - e * 2); ctx.fillStyle = mixHex(c.vzAccent, c.text, 0.55); ctx.fillText(q.one, mx, y); }
+        if (e > 0.25) { const k = q.size * (0.7 + 0.3 * e); ctx.font = F(k, V.wt); ctx.globalAlpha = clamp((e - 0.25) / 0.6, 0, 1); glow(ctx, c.vzGlow); ctx.fillStyle = mixHex(c.vzAccent, '#ffffff', 0.68); q.rows.forEach((w, j) => ctx.fillText(w, mx, y + (j - (q.rows.length - 1) / 2) * k * 1.1)); }
+      };
+      let y0 = r.y + r.h / 2; if (cur > 0 && ci >= 0) y0 += (1 - p) * (hOf(cur - 1) + hOf(cur)) / 2;
+      let y = y0; for (let i = cur; i < ls.length && y < r.y + r.h + lh * 2; i++) { one(i, y); if (i + 1 < ls.length) y += (hOf(i) + hOf(i + 1)) / 2; }
+      y = y0; for (let i = cur; i > 0 && y > r.y - lh * 4; i--) { y -= (hOf(i) + hOf(i - 1)) / 2; one(i - 1, y); }
       ctx.restore();
     }
     function title(ctx, r, o) {
@@ -353,21 +375,32 @@
       ctx.fillStyle = mixHex(c.vzAccent, '#ffffff', 0.45); glow(ctx, c.vzGlow * 0.5); s = up(o.artist); fit(ctx, s, r.h * 0.3, r.w * 0.92); ctx.fillText(s, mx, r.y + r.h * 0.76); ctx.restore();
     }
     const fmt = (s) => { s = Math.floor(Math.max(0, s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-    function progress(ctx, r, t, d) {
-      const tc = clamp(t, 0, d || 0), p = d ? tc / d : 0, fs = r.h * 0.38, pad = r.h * 0.4; ctx.save(); ctx.font = '600 ' + fs.toFixed(1) + 'px Inter, "Barlow Condensed", sans-serif'; ctx.textBaseline = 'middle'; ctx.fillStyle = c.text; ctx.textAlign = 'left'; ctx.fillText(fmt(tc), r.x + pad, r.y + r.h / 2); ctx.textAlign = 'right'; ctx.fillText(fmt(d), r.x + r.w - pad, r.y + r.h / 2);
-      const tw = fs * 2.9, x = r.x + pad + tw, w = r.w - 2 * (pad + tw), y = r.y + r.h / 2, th = Math.max(4, r.h * 0.13); RR(ctx, x, y - th / 2, w, th, th / 2); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); RR(ctx, x, y - th / 2, Math.max(th, w * p), th, th / 2); ctx.fillStyle = palGrad(ctx, palOf(c.vzBarPal, [c.vzAccent]), x, 0, x + w, 0, 1); ctx.fill(); ctx.beginPath(); ctx.arc(x + w * p, y, th * 1.5, 0, TAU); ctx.fillStyle = '#fff'; glow(ctx, c.vzGlow); ctx.fill(); ctx.restore(); return { x: x, y: r.y, w: w, h: r.h };
+    function transport(ctx, r, o) { // back / play / next at the left end of the progress strip
+      const R = {}, cy = r.y + r.h / 2, big = r.h * 0.4, sm = big * 0.72, lum = (hexN(c.vzAccent) >> 16 & 255) * 0.3 + (hexN(c.vzAccent) >> 8 & 255) * 0.59 + (hexN(c.vzAccent) & 255) * 0.11; let x = r.x + r.h * 0.16; ctx.save();
+      [['prev', -1, sm], ['play', 0, big], ['next', 1, sm]].forEach((b) => {
+        const q = b[2], s = q * 0.52; x += q; R[b[0]] = { x: x - q - 4, y: r.y, w: q * 2 + 8, h: r.h };
+        if (!b[1]) { ctx.save(); glow(ctx, c.vzGlow * 0.6 + V.beat * 12); ctx.beginPath(); ctx.arc(x, cy, q, 0, TAU); ctx.fillStyle = c.vzAccent; ctx.fill(); ctx.restore(); }
+        ctx.fillStyle = b[1] ? c.text : lum > 140 ? '#111' : '#fff';
+        if (b[1]) { tri(ctx, x - b[1] * s * 0.12, cy, s * 1.35, b[1]); ctx.fillRect(x + b[1] * s * 0.66 - s * 0.12, cy - s * 0.8, s * 0.24, s * 1.6); } else if (o.playing) { ctx.fillRect(x - s * 0.62, cy - s * 0.75, s * 0.44, s * 1.5); ctx.fillRect(x + s * 0.18, cy - s * 0.75, s * 0.44, s * 1.5); } else tri(ctx, x + s * 0.12, cy, s * 1.5, 1);
+        x += q + r.h * 0.1;
+      }); ctx.restore(); R.left = x - r.x; return R;
     }
-    // the strip under the progress bar: album cover + "from the album" + label logo (videos), with transport buttons in the middle on the radio
+    function progress(ctx, r, t, d, left) {
+      const tc = clamp(t, 0, d || 0), p = d ? tc / d : 0, fs = Math.min(r.h * 0.38, 40), pad = Math.min(r.h * 0.4, 30), x0 = r.x + (left || pad); ctx.save(); ctx.font = '600 ' + fs.toFixed(1) + 'px Inter, "Barlow Condensed", sans-serif'; ctx.textBaseline = 'middle'; ctx.fillStyle = c.text; ctx.textAlign = 'left'; ctx.fillText(fmt(tc), x0, r.y + r.h / 2); ctx.textAlign = 'right'; ctx.fillText(fmt(d), r.x + r.w - pad, r.y + r.h / 2);
+      const tw = fs * 2.75, x = x0 + tw, w = r.x + r.w - pad - tw - x, y = r.y + r.h / 2, th = clamp(r.h * 0.13, 4, 12); RR(ctx, x, y - th / 2, w, th, th / 2); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill(); RR(ctx, x, y - th / 2, Math.max(th, w * p), th, th / 2); ctx.fillStyle = palGrad(ctx, palOf(c.vzBarPal, [c.vzAccent]), x, 0, x + w, 0, 1); ctx.fill(); ctx.beginPath(); ctx.arc(x + w * p, y, th * 1.5, 0, TAU); ctx.fillStyle = '#fff'; glow(ctx, c.vzGlow); ctx.fill(); ctx.restore(); return { x: x, y: r.y, w: w, h: r.h };
+    }
+    // bottom row: album cover, what it is, label logo. On the radio (o.links) the names are tappable, so they look like links.
     function slot(ctx, r, o) {
-      const R = {}, btn = !!o.buttons, a = r.h, alb = ready(o.albumArt), lg = ready(o.logo); ctx.save();
-      let lw = 0; if (lg) { const q = o.logo.naturalWidth / o.logo.naturalHeight; lw = Math.min(a * q, r.w * 0.3); const lh = lw / q; R.logo = { x: r.x + r.w - lw, y: r.y + (a - lh) / 2, w: lw, h: lh }; if (!alb && !btn) R.logo.x = r.x + (r.w - lw) / 2; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * V.k; ctx.drawImage(o.logo, R.logo.x, R.logo.y, lw, lh); ctx.restore(); }
+      const R = {}, a = r.h, alb = ready(o.albumArt), lg = ready(o.logo); ctx.save();
+      let lw = 0; if (lg) { const q = o.logo.naturalWidth / o.logo.naturalHeight; lw = Math.min(a * 0.8 * q, r.w * (o.links ? 0.22 : 0.27)); const lh = lw / q; R.logo = { x: r.x + r.w - lw, y: r.y + (a - lh) / 2, w: lw, h: lh }; if (!alb && !o.links) R.logo.x = r.x + (r.w - lw) / 2; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 10 * V.k; ctx.drawImage(o.logo, R.logo.x, R.logo.y, lw, lh); ctx.restore(); }
       if (alb) { R.album = { x: r.x, y: r.y, w: a, h: a }; ctx.save(); RR(ctx, r.x, r.y, a, a, Math.min(c.vzRadius, a * 0.14)); ctx.save(); ctx.clip(); cover(ctx, o.albumArt, r.x, r.y, a, a); ctx.restore(); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore(); }
-      if (btn) {
-        const cy = r.y + a / 2, big = a * 0.44, sm = big * 0.64, mx = r.x + r.w / 2, gap = Math.min(big * 2.05, (r.w / 2 - Math.max(alb ? a : 0, lw) - sm) * 0.92); [['prev', -1, sm], ['play', 0, big], ['next', 1, sm]].forEach((b) => { const x = mx + b[1] * gap, q = b[2], s = q * 0.5; R[b[0]] = { x: x - q, y: cy - q, w: q * 2, h: q * 2 }; ctx.beginPath(); ctx.arc(x, cy, q, 0, TAU); ctx.fillStyle = b[1] ? 'rgba(0,0,0,0.55)' : c.vzAccent; ctx.save(); if (!b[1]) glow(ctx, c.vzGlow + V.beat * 14); ctx.fill(); ctx.restore(); if (b[1]) { ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2; ctx.stroke(); } ctx.fillStyle = b[1] ? c.text : (((hexN(c.vzAccent) >> 16 & 255) * 0.3 + (hexN(c.vzAccent) >> 8 & 255) * 0.59 + (hexN(c.vzAccent) & 255) * 0.11) > 140 ? '#111' : '#fff');
-          if (!b[1]) { if (o.playing) { ctx.fillRect(x - s * 0.62, cy - s * 0.75, s * 0.44, s * 1.5); ctx.fillRect(x + s * 0.18, cy - s * 0.75, s * 0.44, s * 1.5); } else tri(ctx, x + s * 0.12, cy, s * 1.5, 1); } else { tri(ctx, x - b[1] * s * 0.12, cy, s * 1.25, b[1]); ctx.fillRect(x + b[1] * s * 0.62 - s * 0.11, cy - s * 0.72, s * 0.22, s * 1.44); } });
-      } else if (alb && o.album) {
-        const x = r.x + a * 1.16, w = r.w - a * 1.16 - (lw ? lw + a * 0.16 : 0); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = rgba(c.text, 0.65); fit(ctx, 'FROM THE ALBUM', a * 0.17, w); ctx.fillText('FROM THE ALBUM', x, r.y + a * 0.3); ctx.fillStyle = c.text; const s = c.upper ? o.album.toUpperCase() : o.album; fit(ctx, s, a * 0.32, w, 700); ctx.fillText(s, x, r.y + a * 0.6);
-      }
+      const x = r.x + (alb ? a * 1.13 : 0), w = r.x + r.w - x - (lw ? lw + a * 0.13 : 0), up = (q) => (c.upper ? String(q).toUpperCase() : String(q)); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const small = (q, y, px) => { ctx.fillStyle = rgba(c.text, 0.72); fit(ctx, up(q), px, w); ctx.fillText(up(q), x, y); };
+      const big = (q, y, px, name) => { q = up(q); const link = !!o.links, z = fit(ctx, q, px, w * (link ? 0.92 : 1)), tw = ctx.measureText(q).width; ctx.fillStyle = c.text; ctx.fillText(q, x, y); if (link) { ctx.strokeStyle = mixHex(c.vzAccent, '#ffffff', 0.3); ctx.lineWidth = Math.max(2, z * 0.055); ctx.beginPath(); ctx.moveTo(x, y + z * 0.5); ctx.lineTo(x + tw, y + z * 0.5); ctx.stroke(); ctx.fillStyle = ctx.strokeStyle; tri(ctx, x + tw + z * 0.42, y, z * 0.42, 1); R[name] = { x: x - 6, y: y - z * 0.75, w: tw + z * 0.9 + 6, h: z * 1.5 }; } };
+      if (o.links) {
+        if (o.album) { small('From the album', r.y + a * 0.09, a * 0.16); big(o.album, r.y + a * 0.31, a * 0.27, 'albumName'); small('More from', r.y + a * 0.61, a * 0.16); big(o.artist, r.y + a * 0.83, a * 0.27, 'artistName'); }
+        else { small('More from', r.y + a * 0.3, a * 0.17); big(o.artist, r.y + a * 0.58, a * 0.32, 'artistName'); }
+      } else if (alb && o.album) { small('From the album', r.y + a * 0.3, a * 0.17); big(o.album, r.y + a * 0.6, a * 0.32); }
       ctx.restore(); return R;
     }
 
@@ -375,7 +408,7 @@
     function draw(ctx, o) {
       c = o.cfg; V.k = o.scale; V.wt = o.weight || (c.bold ? 700 : 400); const W = o.W, H = o.H, bt = o.bgT == null ? o.t : o.bgT; ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       const L = layout(W, H, o); backdrop(ctx, W, H, bt, o, L); if (!c.vzPartFront) particles(ctx, W, H, bt); art(ctx, L.art, bt, o); if (L.lyr) { panel(ctx, L.lyr); lyrics(ctx, L.lyr, o.t + (o.offset || 0), o); }
-      panel(ctx, L.title); title(ctx, L.title, o); panel(ctx, L.wave); spectrum(ctx, L.wave, bt); if (L.prog) { panel(ctx, L.prog); L.bar = progress(ctx, L.prog, o.t, o.total); } if (L.ctrl) Object.assign(L, slot(ctx, L.ctrl, o)); if (c.vzPartFront) particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return L;
+      panel(ctx, L.title); title(ctx, L.title, o); panel(ctx, L.wave); spectrum(ctx, L.wave, bt); if (L.prog) { panel(ctx, L.prog); let left = 0; if (o.buttons) { const q = transport(ctx, L.prog, o); left = q.left + L.prog.h * 0.12; delete q.left; Object.assign(L, q); } L.bar = progress(ctx, L.prog, o.t, o.total, left); } if (L.ctrl) Object.assign(L, slot(ctx, L.ctrl, o)); if (c.vzPartFront) particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return L;
     }
     return { tick: tick, draw: draw, state: V, cover: cover };
   }
