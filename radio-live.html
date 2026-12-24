@@ -38,7 +38,7 @@
 <div id="msg" role="status"></div>
 <div id="sheet"><header>Stations<button id="shX">Close</button></header><div id="grid"></div></div>
 <audio id="au" preload="auto" playsinline></audio>
-<script src="visualizer.js?v=1"></script>
+<script src="visualizer.js?v=20261224b"></script>
 <script>
 (function(){
 'use strict';
@@ -47,7 +47,7 @@ const RADIO='https://htr-radio.hellotexasrecords.com/', $=id=>document.getElemen
 const TOUCH=matchMedia('(pointer:coarse)').matches;
 let st=[],si=0,order=[],oi=0,tr=null,intro=false,lines=[],cfg=HTRViz.DEF,looks={},albums={},ids=null,art=null,alb=null,want=false,AC=null,ana=null,F=null,T=null,pcm=null,lyOn=true,errs=0,fontsAsked={};
 try{lyOn=localStorage.getItem('htr-radio-lyrics')!=='off'}catch(e){}
-const logo=img('https://raw.githubusercontent.com/SteveP999/hello-texas-records/main/htr-logo.png');
+let logo=null;{const i=img('https://raw.githubusercontent.com/SteveP999/hello-texas-records/main/htr-logo.png');i.onload=()=>{logo=HTRViz.trim(i)}}
 function img(u){if(!u)return null;const i=new Image();i.crossOrigin='anonymous';i.src=u;return i}
 function dbx(u){try{const x=new URL(u);if(/(^|\.)dropbox\.com$/i.test(x.hostname))x.hostname='dl.dropboxusercontent.com';return x.toString()}catch(e){return u}}
 const get=(u,j)=>fetch(u).then(r=>r.ok?(j?r.json():r.text()):null).catch(()=>null);
@@ -76,7 +76,7 @@ function src(u){au.src=/dropbox/.test(u)?dbx(u):new URL(u,RADIO).href}
 function media(){if(!('mediaSession' in navigator))return;const t=tr,ms=navigator.mediaSession,set=z=>{if(tr!==t)return;const m={title:t.title,artist:t.artist,album:t.album||'HTR Radio'};if(z)m.artwork=[{src:t.cover,sizes:z,type:/\.jpe?g/i.test(t.cover)?'image/jpeg':'image/png'}];try{ms.metadata=new MediaMetadata(m)}catch(e){}};
   set();const i=art;if(i)i.addEventListener('load',()=>set(i.naturalWidth+'x'+i.naturalHeight));
   [['play',go],['pause',()=>{want=false;au.pause()}],['nexttrack',()=>step(1)],['previoustrack',()=>step(-1)]].forEach(h=>{try{ms.setActionHandler(h[0],h[1])}catch(e){}})}
-function graph(){if(TOUCH||AC){if(AC&&AC.state==='suspended')AC.resume();return}try{AC=new AudioContext();const s=AC.createMediaElementSource(au);ana=AC.createAnalyser();ana.fftSize=2048;ana.smoothingTimeConstant=.7;s.connect(ana);ana.connect(AC.destination);F=new Uint8Array(ana.frequencyBinCount);T=new Uint8Array(ana.fftSize)}catch(e){AC=null}}
+function graph(){if(TOUCH||AC){if(AC&&AC.state==='suspended')AC.resume();return}try{AC=new AudioContext();const s=AC.createMediaElementSource(au);ana=AC.createAnalyser();ana.fftSize=2048;ana.smoothingTimeConstant=.6;s.connect(ana);ana.connect(AC.destination);F=new Uint8Array(ana.frequencyBinCount);T=new Uint8Array(ana.fftSize)}catch(e){AC=null}}
 function go(){want=true;graph();const p=au.play();if(p)p.then(()=>{errs=0;say('');decode()}).catch(e=>{if(e.name==='NotAllowedError'){want=false}})}
 // ---- phones: decode a copy once (mono 22kHz), run a small FFT at the playhead ----
 async function decode(){if(!TOUCH||pcm||intro||!tr||document.hidden||(navigator.connection&&navigator.connection.saveData))return;const t=tr;pcm={};try{const b=await(await fetch(au.currentSrc)).arrayBuffer();if(tr!==t)return;const o=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,22050),d=await o.decodeAudioData(b);if(tr===t)pcm={d:d.getChannelData(0),r:d.sampleRate}}catch(e){}}
@@ -102,7 +102,7 @@ function frame(now){requestAnimationFrame(frame);if(!tr||now-last<15)return;cloc
   const cw=innerWidth,ch=innerHeight,dpr=Math.min(devicePixelRatio||1,TOUCH?2:1.5),w=Math.round(cw*dpr),h=Math.round(ch*dpr);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   const k=1080/Math.min(cw,ch),W=cw*k,H=ch*k,top=document.getElementById('bar').offsetHeight*k*.9;V.tick(cfg,levels());
   const ok=i=>i&&i.complete&&i.naturalWidth,t=intro?0:au.currentTime||0;
-  const L=V.draw(cx,{W:W,H:H,scale:dpr/k,t:t,bgT:clock+60,cfg:cfg,lines:lines,lyrics:lyOn&&lines.length>0,total:intro?0:au.duration||0,title:tr.title,artist:intro?'Countdown Casey\u2026':tr.artist,album:tr.album,albumArt:ok(alb)?alb:null,logo:ok(logo)?logo:null,buttons:true,playing:!au.paused,top:top,drawArt:(c,aw,ah)=>{if(!ok(art))return false;V.cover(c,art,0,0,aw,ah);return true}});
+  const L=V.draw(cx,{W:W,H:H,scale:dpr/k,t:t,bgT:clock+60,cfg:cfg,lines:lines,lyrics:lyOn&&lines.length>0,total:intro?0:au.duration||0,title:tr.title,artist:intro?'Countdown Casey\u2026':tr.artist,album:tr.album,albumArt:ok(alb)?alb:null,logo:logo,weight:cfg.bold||/^(Montserrat|Poppins|Inter|Oswald|Barlow Condensed|Teko|Kanit)$/.test(cfg.font)?700:400,buttons:true,playing:!au.paused,top:top,drawArt:(c,aw,ah)=>{if(!ok(art))return false;V.cover(c,art,0,0,aw,ah);return true}});
   ['prev','play','next','bar','album','logo','title'].forEach(n=>place('h-'+n,L[n],1/k))}
 Promise.all([get(RADIO+'radio-data.json?cb='+Date.now(),1),get(RADIO+'lyrics/index.json?cb='+Date.now(),1),get('https://raw.githubusercontent.com/SteveP999/htr-radio/main/visualizer-looks.json?cb='+Date.now(),1),get('viz-albums.json?cb='+Date.now(),1)]).then(([d,i,l,a])=>{
   if(!d||!d.stations){$('stBtn').textContent='HTR Radio';say('Can\u2019t load the stations. Refresh to try again.');return}

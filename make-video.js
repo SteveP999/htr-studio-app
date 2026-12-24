@@ -360,7 +360,7 @@
     const put = (k) => (im) => { if (S.song === song) { AUTO[k] = im; if (k === 'cover' && im) renderBg(); } };
     firstImg([song.albumCover].concat(same), put('album'));
     firstImg([song.coverImage, song.cover, song.albumCover].concat(same), put('cover'));
-    if (!AUTO.logo) firstImg(['https://raw.githubusercontent.com/SteveP999/hello-texas-records/main/htr-logo.png'], (im) => { AUTO.logo = im; });
+    if (!AUTO.logo) firstImg(['https://raw.githubusercontent.com/SteveP999/hello-texas-records/main/htr-logo.png'], (im) => { AUTO.logo = im && Z.trim(im); });
   }
   async function loadLooks() {
     try { const f = await B().gh(LOOKS + '?ref=main&cb=' + Date.now()); AUTO.looks = JSON.parse(B().b64decode(f.content)); AUTO.sha = f.sha; }
@@ -393,10 +393,10 @@
   }
   function vzDraw(ctx, fmt, t, bgT, W, H, scale, total, lyrics) {
     const s = S.song;
-    VZP.draw(ctx, { W: W, H: H, scale: scale, t: t, bgT: bgT, cfg: S.cfg, lines: S.lines, lyrics: !!lyrics, offset: S.cfg.offset, maxHold: S.cfg.maxHold, total: S.total,
+    VZP.draw(ctx, { W: W, H: H, scale: scale, t: t, bgT: bgT, cfg: S.cfg, lines: S.lines, lyrics: !!lyrics && S.lines.length > 0, weight: fontWeight(), offset: S.cfg.offset, maxHold: S.cfg.maxHold, total: S.total,
       title: s ? s.title : 'Pick a song', artist: vzArtistName(), album: s && !/^singles?$/i.test(s.album || '') ? s.album : '', albumArt: okImg(AUTO.album), logo: okImg(AUTO.logo),
       drawArt: (c, w, h) => { // your backgrounds if you added any, otherwise the song's own cover
-        if (S.bg[fmt].length) { drawBackground(c, fmt, bgT, w, h, total); return true; }
+        if (S.bg[fmt].some((b) => b.ready)) { drawBackground(c, fmt, bgT, w, h, total); return true; }
         const im = okImg(AUTO.cover); if (!im) return false; VZP.cover(c, im, 0, 0, w, h); return true;
       } });
   }
@@ -1257,7 +1257,7 @@
     AC = new (window.AudioContext || window.webkitAudioContext)();
     const src = AC.createMediaElementSource(audio);
     monGain = AC.createGain(); src.connect(monGain); monGain.connect(AC.destination);
-    ana = AC.createAnalyser(); ana.fftSize = 2048; ana.smoothingTimeConstant = 0.78; src.connect(ana); // spectrum for the Visualizer look
+    ana = AC.createAnalyser(); ana.fftSize = 2048; ana.smoothingTimeConstant = 0.6; src.connect(ana); // spectrum for the Visualizer look
     // Renders do NOT record the <audio> player: after a rewind it can push the first slice of the song into the
     // stream twice (heard as the first note repeating ~0.5s in). Renders play a decoded copy on the audio clock instead.
     mdest = AC.createMediaStreamDestination();

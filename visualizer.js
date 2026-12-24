@@ -13,7 +13,7 @@
     vzBack: 'glow', vzBackAmt: 70, vzPart: 'dots', vzPartPal: ['#ffffff', '#ff2d8a', '#ffd23f'], vzDots: 60, vzPartSize: 100, vzPartSpeed: 100, vzPartFront: false,
     vzGlow: 18, vzRadius: 22, vzFloor: 60, vzSlot: 'brand', vzProg: true, font: 'Bebas Neue', text: '#ffffff', upper: true
   };
-  const LOOK_KEYS = Object.keys(DEF);
+  const LOOK_KEYS = Object.keys(DEF).concat('bold');
   const PARTICLES = [['dots', 'Dots'], ['snow', 'Snowflakes'], ['notes', 'Music notes'], ['stars', 'Lone stars'], ['embers', 'Embers'], ['fireflies', 'Fireflies'],
     ['bubbles', 'Bubbles'], ['hearts', 'Hearts'], ['confetti', 'Confetti'], ['rain', 'Rain'], ['leaves', 'Leaves'], ['sparkles', 'Sparkles']];
   const SPECTRA = [['bars', 'Bars'], ['mirror', 'Mirrored'], ['led', 'LED meter'], ['curve', 'Analyzer'], ['scope', 'Scope'], ['ribbon', 'Ribbons'], ['matrix', 'Dot matrix'], ['vu', 'VU needles']];
@@ -142,7 +142,7 @@
     // once per frame. src = { freq: Uint8Array, time: Uint8Array, hz: Hz per bin } or null when nothing is playing
     function tick(cfg, src) {
       c = cfg; const n = clamp(Math.round(c.vzBars) || 56, 8, 128), now = performance.now() / 1000, dt = clamp(now - (V.last || now - 0.033), 0.005, 0.08); V.last = now;
-      if (V.bars.length !== n) { V.bars = new Array(n).fill(0); V.vel = new Array(n).fill(0); V.caps = new Array(n).fill(0); V.capV = new Array(n).fill(0); }
+      if (V.bars.length !== n) { V.bars = new Array(n).fill(0); V.vel = new Array(n).fill(0); V.caps = new Array(n).fill(0); V.capV = new Array(n).fill(0); V.mn = new Array(n).fill(0.4); V.mx = new Array(n).fill(0.6); }
       const b01 = (c.vzBounce == null ? 60 : c.vzBounce) / 100, raw = new Array(n); let peak = 0;
       for (let i = 0; i < n; i++) {
         if (src) { // log-spaced 45Hz..13kHz, highs lifted so the right side of the meter earns its keep
@@ -155,8 +155,12 @@
       V.agc += (Math.max(0.35, peak) - V.agc) * (peak > V.agc ? 0.25 : 0.006);
       const st = 90 + 260 * b01, damp = 2 * Math.sqrt(st) * (1.05 - 0.75 * b01);
       for (let i = 0; i < n; i++) {
-        let v = src ? Math.pow(clamp(raw[i] / V.agc, 0, 1.1), 1.35 + b01 * 1.1) : 0.07 + 0.045 * Math.sin(now * 1.4 + i * 0.33) + 0.02 * Math.sin(now * 0.7 - i * 0.6);
-        // springs: they shoot up, overshoot a hair, and settle - that is the "bounce"
+        let v = 0; const x = raw[i];
+        if (src) { // measure each bar against its own recent low and high, so every band jumps instead of hovering
+          V.mn[i] += (x - V.mn[i]) * (x < V.mn[i] ? 0.35 : 0.012); V.mx[i] += (x - V.mx[i]) * (x > V.mx[i] ? 0.5 : 0.01);
+          const rel = clamp((x - V.mn[i]) / Math.max(0.16, V.mx[i] - V.mn[i]), 0, 1.05), abs = clamp(x / V.agc, 0, 1); v = Math.pow(abs, 1.6) * ((1 - b01 * 0.85) + b01 * 0.85 * Math.pow(rel, 1.15) * 1.25);
+        } else v = 0.07 + 0.045 * Math.sin(now * 1.4 + i * 0.33) + 0.02 * Math.sin(now * 0.7 - i * 0.6);
+        v = Math.min(1.05, v); // springs: they shoot up, overshoot a hair, and settle - that is the "bounce"
         V.vel[i] += ((v - V.bars[i]) * st * (v > V.bars[i] ? 2.2 : 0.55) - V.vel[i] * damp) * dt; V.bars[i] = clamp(V.bars[i] + V.vel[i] * dt, 0, 1.12);
         if (V.bars[i] >= V.caps[i]) { V.caps[i] = V.bars[i]; V.capV[i] = -0.25 * b01; } else { V.capV[i] += 1.5 * dt; V.caps[i] = Math.max(V.bars[i], V.caps[i] - Math.max(0, V.capV[i]) * dt); }
       }
@@ -193,7 +197,8 @@
       else { ctx.fillStyle = rgba(c.vzBg, 0.45); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1.5; ctx.stroke(); }
       ctx.restore();
     }
-    function fit(ctx, str, px, maxW, w) {
+    function fit(ctx, str, px, maxW) {
+      const w = V.wt;
       const key = c.font + '|' + (w || 400) + '|' + str; let u = mem[key];
       ctx.font = F(100, w); if (!u || u.ok !== document.fonts.check(ctx.font)) u = mem[key] = { w: ctx.measureText(str).width / 100, ok: document.fonts.check(ctx.font) };
       const s = Math.min(px, u.w ? maxW / u.w : px); ctx.font = F(s, w); return s;
@@ -338,7 +343,7 @@
       ctx.save(); RR(ctx, r.x, r.y, r.w, r.h, c.vzRadius); ctx.clip(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let i = 0; i < ls.length; i++) {
         const d = i - sp, y = cy + d * lh; if (y < r.y - lh || y > r.y + r.h + lh) continue;
-        let s = cleanLine(ls[i].text).replace(/\s+[\/|]\s+/g, ' '); if (!s) continue; if (c.upper) s = s.toUpperCase(); const on = lit && i === ci; fit(ctx, s, on ? size * 1.15 : size, r.w * 0.92, on ? 700 : 400);
+        let s = cleanLine(ls[i].text).replace(/\s+[\/|]\s+/g, ' '); if (!s) continue; if (c.upper) s = s.toUpperCase(); const on = lit && i === ci; fit(ctx, s, on ? size * 1.2 : size, r.w * 0.92, on ? 700 : 400);
         ctx.globalAlpha = Math.max(0, 1 - Math.abs(d) * 0.28) * (on ? 1 : 0.6); glow(ctx, on ? c.vzGlow : 0); ctx.fillStyle = on ? mixHex(c.vzAccent, '#ffffff', 0.55) : mixHex(c.vzAccent, c.text, 0.5); ctx.fillText(s, r.x + r.w / 2, y);
       }
       ctx.restore();
@@ -368,7 +373,7 @@
 
     // o: { W,H,scale,t (song time),bgT (always-moving clock),cfg,lines,lyrics,total,title,artist,album,albumArt,logo,drawArt(ctx,w,h,tiny),buttons,playing,maxHold,top }
     function draw(ctx, o) {
-      c = o.cfg; V.k = o.scale; const W = o.W, H = o.H, bt = o.bgT == null ? o.t : o.bgT; ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      c = o.cfg; V.k = o.scale; V.wt = o.weight || (c.bold ? 700 : 400); const W = o.W, H = o.H, bt = o.bgT == null ? o.t : o.bgT; ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       const L = layout(W, H, o); backdrop(ctx, W, H, bt, o, L); if (!c.vzPartFront) particles(ctx, W, H, bt); art(ctx, L.art, bt, o); if (L.lyr) { panel(ctx, L.lyr); lyrics(ctx, L.lyr, o.t + (o.offset || 0), o); }
       panel(ctx, L.title); title(ctx, L.title, o); panel(ctx, L.wave); spectrum(ctx, L.wave, bt); if (L.prog) { panel(ctx, L.prog); L.bar = progress(ctx, L.prog, o.t, o.total); } if (L.ctrl) Object.assign(L, slot(ctx, L.ctrl, o)); if (c.vzPartFront) particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return L;
     }
@@ -378,5 +383,13 @@
   const albumKey = (a, b) => a + '|' + String(b || '').trim();
   function lookFor(looks, artistId, album) { looks = looks || {}; return Object.assign({}, (looks.artists || {})[artistId], (looks.albums || {})[albumKey(artistId, album)]); }
   function pickLook(cfg) { const o = {}; LOOK_KEYS.forEach((k) => { if (cfg[k] !== undefined) o[k] = cfg[k]; }); return JSON.parse(JSON.stringify(o)); }
-  window.HTRViz = { DEF: DEF, LOOK_KEYS: LOOK_KEYS, PRESETS: PRESETS, PARTICLES: PARTICLES, SPECTRA: SPECTRA, BACKS: BACKS, create: create, cleanLine: cleanLine, parseLyrics: parseLyrics, albumKey: albumKey, lookFor: lookFor, pickLook: pickLook };
+  // crop the empty padding off a logo file so it can be drawn at full size
+  function trim(im) {
+    try {
+      const w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, 400 / Math.max(w, h)), a = mk(w * k, h * k), x = a.getContext('2d'); x.drawImage(im, 0, 0, a.width, a.height);
+      const d = x.getImageData(0, 0, a.width, a.height).data; let x0 = a.width, y0 = a.height, x1 = -1, y1 = -1; for (let j = 0; j < a.height; j++) for (let i = 0; i < a.width; i++) if (d[(j * a.width + i) * 4 + 3] > 24) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
+      if (x1 < 0) return im; const X = x0 / k, Y = y0 / k, cw = (x1 - x0 + 1) / k, ch = (y1 - y0 + 1) / k, s = Math.min(1, 700 / Math.max(cw, ch)), o = mk(cw * s, ch * s), z = o.getContext('2d'); z.imageSmoothingQuality = 'high'; z.drawImage(im, X, Y, cw, ch, 0, 0, o.width, o.height); o.naturalWidth = o.width; o.naturalHeight = o.height; o.complete = true; return o;
+    } catch (e) { return im; }
+  }
+  window.HTRViz = { trim: trim, DEF: DEF, LOOK_KEYS: LOOK_KEYS, PRESETS: PRESETS, PARTICLES: PARTICLES, SPECTRA: SPECTRA, BACKS: BACKS, create: create, cleanLine: cleanLine, parseLyrics: parseLyrics, albumKey: albumKey, lookFor: lookFor, pickLook: pickLook };
 })();
