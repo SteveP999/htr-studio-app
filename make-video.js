@@ -357,6 +357,7 @@
     (function next() { if (k >= urls.length) return done(null); const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => done(im); im.onerror = next; im.src = dbx(urls[k++]); })();
   }
   function loadAuto(song) {
+    setTimeout(playerCard, 0);
     AUTO.cover = AUTO.album = null; const same = (S.songs || []).filter((x) => song.album && x.artistId === song.artistId && x.album === song.album).map((x) => x.albumCover);
     const put = (k) => (im) => { if (S.song === song) { AUTO[k] = im; if (k === 'cover' && im) renderBg(); } };
     firstImg([song.albumCover].concat(same), put('album'));
@@ -368,17 +369,61 @@
     catch (e) { if (!/404|not found/i.test(String(e && e.message))) throw e; AUTO.looks = { artists: {}, albums: {} }; AUTO.sha = null; }
     return AUTO.looks;
   }
+  // Change one of the player's small settings files. Always re-reads first so nothing saved elsewhere gets lost.
+  async function editFile(path, message, change) {
+    let d = {}, sha = null; try { const f = await B().gh(path + '?ref=main&cb=' + Date.now()); d = JSON.parse(B().b64decode(f.content)); sha = f.sha; } catch (e) { if (!/404|not found/i.test(String(e && e.message))) throw e; }
+    change(d); const body = { message: message, content: B().b64encode(JSON.stringify(d, null, 1) + '\n') }; if (sha) body.sha = sha; await B().gh(path, { method: 'PUT', body: body }); return d;
+  }
   async function saveLook(scope) {
-    const s = S.song; if (!s) return toast('Pick a song first', true);
+    const s = S.song, stn = $('mvLookStation');
+    if ((scope === 'artist' || scope === 'album') && !s) return toast('Pick a song first', true);
     if (scope === 'album' && !s.album) return toast('This song isn\u2019t on an album', true);
-    const who = scope === 'album' ? s.album : vzArtistName();
+    if (scope === 'station' && !stn.value) return toast('Pick a station first', true);
+    const who = scope === 'album' ? s.album : scope === 'artist' ? vzArtistName() : scope === 'station' ? stn.selectedOptions[0].textContent : 'the house look';
     try {
-      const L = await loadLooks(); L.artists = L.artists || {}; L.albums = L.albums || {}; // re-read first so nothing saved elsewhere gets lost
-      if (scope === 'album') L.albums[Z.albumKey(s.artistId, s.album)] = Z.pickLook(S.cfg); else L.artists[s.artistId] = Z.pickLook(S.cfg);
-      const body = { message: 'Visualizer look: ' + who, content: B().b64encode(JSON.stringify(L, null, 1) + '\n') }; if (AUTO.sha) body.sha = AUTO.sha;
-      await B().gh(LOOKS, { method: 'PUT', body: body });
-      toast('Saved. Every ' + who + ' song starts with this look now.');
+      AUTO.looks = await editFile(LOOKS, 'Visualizer look: ' + who, (L) => {
+        ['artists', 'albums', 'stations'].forEach((k) => { L[k] = L[k] || {}; }); const q = Z.pickLook(S.cfg);
+        if (scope === 'album') L.albums[Z.albumKey(s.artistId, s.album)] = q; else if (scope === 'artist') L.artists[s.artistId] = q; else if (scope === 'station') L.stations[stn.value] = q; else L.house = q;
+      });
+      playerCard(); toast(scope === 'house' ? 'Saved. That\u2019s the house look now.' : 'Saved. ' + who + ' uses this look now.');
     } catch (e) { toast('Couldn\u2019t save the look: ' + e.message, true); }
+  }
+  // ---- Radio and TV player card: what people see first, saved looks, full screen pictures ----
+  const ARTS = '/repos/SteveP999/htr-radio/contents/visualizer-art.json'; let artFile = null, stationsIn = false;
+  const artKey = (scope) => { const s = S.song; return !s ? '' : scope === 'songs' ? s.id : scope === 'artists' ? s.artistId : s.album && !/^singles?$/i.test(s.album) ? Z.albumKey(s.artistId, s.album) : ''; };
+  async function playerCard() {
+    try {
+      if (!AUTO.looks) await loadLooks(); const L = AUTO.looks || {}, c = $('mvLookClear'), names = {}; ((B().getArtists && B().getArtists()) || []).forEach((a) => { names[a.id] = a.name || a.id; });
+      if (!stationsIn) { stationsIn = true; try { const r = await (await fetch('https://htr-radio.hellotexasrecords.com/radio-data.json')).json(); r.stations.forEach((q) => $('mvLookStation').add(new Option(q.name, q.id))); } catch (e) { stationsIn = false; } }
+      while (c.options.length > 1) c.remove(1); if (L.house) c.add(new Option('House look', 'house'));
+      ['stations', 'artists', 'albums'].forEach((k) => Object.keys(L[k] || {}).forEach((id) => { const st = Array.from($('mvLookStation').options).find((o) => o.value === id); c.add(new Option(k === 'stations' ? 'Station: ' + (st ? st.textContent : id) : k === 'artists' ? 'Artist: ' + (names[id] || id) : 'Album: ' + id.split('|').slice(1).join('|'), k + ':' + id)); }));
+      $('mvStartView').value = (L.start && L.start.view) || 'viz'; $('mvStartLyr').value = L.start && L.start.lyrics === false ? 'off' : 'on';
+    } catch (e) { /* offline: the card just stays as it is */ }
+    if (!artFile) { try { artFile = JSON.parse(B().b64decode((await B().gh(ARTS + '?ref=main&cb=' + Date.now())).content)); } catch (e) { if (/404|not found/i.test(String(e && e.message))) artFile = {}; } }
+    const sc = $('mvArtScope').value, a = ((artFile || {})[sc] || {})[artKey(sc)] || {}; [['W', a.w], ['T', a.t]].forEach((q) => { const i = $('mvArt' + q[0]); i.style.display = $('mvArt' + q[0] + 'x').style.display = q[1] ? '' : 'none'; if (q[1]) i.src = q[1]; else i.removeAttribute('src'); });
+  }
+  async function saveArt(file, k) { // k: 'w' = 16:9, 't' = 9:16. No file = take it off.
+    const sc = $('mvArtScope').value, key = artKey(sc); if (!key) return toast(S.song ? 'This song isn\u2019t on an album' : 'Pick a song first', true);
+    try {
+      let url = '';
+      if (file) {
+        toast('Uploading\u2026'); const im = await createImageBitmap(file), W = k === 'w' ? 1920 : 1080, H = k === 'w' ? 1080 : 1920, r = im.width / im.height;
+        if (k === 'w' ? r < 1.2 : r > 0.85) return toast(k === 'w' ? 'That one isn\u2019t wide enough for 16:9' : 'That one isn\u2019t tall enough for 9:16', true);
+        const z = Math.min(1, Math.max(im.width / W, im.height / H)), cv = document.createElement('canvas'); cv.width = Math.round(W * z); cv.height = Math.round(H * z); const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; const q = Math.max(cv.width / im.width, cv.height / im.height); x.drawImage(im, (cv.width - im.width * q) / 2, (cv.height - im.height * q) / 2, im.width * q, im.height * q);
+        const name = 'art/' + key.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + sc.slice(0, -1) + (k === 'w' ? '-16x9-' : '-9x16-') + Date.now().toString(36) + '.jpg';
+        await B().gh('/repos/SteveP999/htr-radio/contents/' + name, { method: 'PUT', body: { message: 'Full screen picture: ' + key, content: cv.toDataURL('image/jpeg', 0.88).split(',')[1] } }); url = 'https://raw.githubusercontent.com/SteveP999/htr-radio/main/' + name;
+      }
+      artFile = await editFile(ARTS, (url ? 'Full screen picture: ' : 'Remove full screen picture: ') + key, (d) => { const g = d[sc] = d[sc] || {}, e = g[key] = g[key] || {}; if (url) e[k] = url; else delete e[k]; if (!Object.keys(e).length) delete g[key]; });
+      playerCard(); toast(url ? 'Saved. It shows up in the player in a few minutes.' : 'Taken off.');
+    } catch (e) { toast('That didn\u2019t save: ' + e.message, true); }
+  }
+  function wirePlayerCard() {
+    $('mvLookHouse').onclick = () => saveLook('house'); $('mvLookStationGo').onclick = () => saveLook('station');
+    $('mvLookClear').onchange = async function () { const v = this.value, n = this.selectedOptions[0].textContent; this.value = ''; if (!v) return; try { AUTO.looks = await editFile(LOOKS, 'Remove visualizer look: ' + n, (L) => { if (v === 'house') delete L.house; else { const i = v.indexOf(':'); delete (L[v.slice(0, i)] || {})[v.slice(i + 1)]; } }); playerCard(); toast('Removed: ' + n); } catch (e) { toast('Couldn\u2019t remove it: ' + e.message, true); } };
+    $('mvStartSave').onclick = async () => { try { AUTO.looks = await editFile(LOOKS, 'Player start settings', (L) => { L.start = { view: $('mvStartView').value, lyrics: $('mvStartLyr').value === 'on' }; }); toast('Saved. That\u2019s what new listeners see first.'); } catch (e) { toast('Couldn\u2019t save it: ' + e.message, true); } };
+    $('mvArtScope').onchange = playerCard;
+    [['W', 'w'], ['T', 't']].forEach((q) => { $('mvArt' + q[0] + 'f').onchange = async function () { const f = this.files[0]; this.value = ''; if (f) await saveArt(f, q[1]); }; $('mvArt' + q[0] + 'x').onclick = () => saveArt(null, q[1]); });
+    playerCard();
   }
   function vzArtistName() {
     const s = S.song; if (!s) return '';
@@ -816,8 +861,22 @@
           ${seg('vzSlot', [['brand', 'Album art + HTR logo'], ['none', 'Hide them']])}
           <span class="mv-lab">Use this look for</span>
           <div class="mv-row"><button class="btn btn-blue mv-sm" id="mvLookArtist">Every song by this artist</button><button class="btn btn-ghost mv-sm" id="mvLookAlbum">Just this album</button></div>
+          <div class="mv-row"><select id="mvLookStation"><option value="">Pick a radio station&hellip;</option></select><button class="btn btn-ghost mv-sm" id="mvLookStationGo">That station</button><button class="btn btn-ghost mv-sm" id="mvLookHouse">Everything else</button></div>
+          <div class="mv-dim">\u201cEverything else\u201d is the house look. A station look beats it, an artist look beats that, and an album look beats them all. Listeners can still change their own copy.</div>
+          <div class="mv-row"><select id="mvLookClear"><option value="">Remove a saved look&hellip;</option></select></div>
           <div class="mv-dim">New songs open with it already on, and the radio player uses it too. <a href="https://hellotexasrecords.com/visualizer/" target="_blank" rel="noopener">Open the radio preview</a></div>
           </div>
+        </div>
+        <div class="card mv-card" id="mvPlayerCard">
+          <h4><span class="n">&#9654;</span>Radio and TV player</h4>
+          <span class="mv-lab" style="margin-top:0">What people see first</span>
+          <div class="mv-row"><select id="mvStartView"><option value="viz">Visualizer</option><option value="square">Cover art</option><option value="full">Full screen art</option></select><select id="mvStartLyr"><option value="on">Lyrics on</option><option value="off">Lyrics off</option></select><button class="btn btn-blue mv-sm" id="mvStartSave">Save</button></div>
+          <div class="mv-dim">For anyone who hasn\u2019t picked their own in the player\u2019s Settings.</div>
+          <span class="mv-lab">Full screen pictures</span>
+          <div class="mv-dim">16:9 fills a TV or computer, 9:16 fills a phone. Anything without one shows the square cover in the middle.</div>
+          <select id="mvArtScope" style="margin:6px 0"><option value="songs">Just this song</option><option value="albums">Every song on this album</option><option value="artists">Every song by this artist</option></select>
+          <div class="mv-row" style="align-items:flex-start"><div><img id="mvArtW" alt="16:9 picture" style="display:none;width:150px;border-radius:6px;margin-bottom:6px"><br><label class="btn btn-ghost mv-sm mv-file">Pick 16:9&hellip;<input type="file" id="mvArtWf" accept="image/*"></label> <button class="btn btn-ghost mv-sm" id="mvArtWx" title="Remove" style="display:none">&#10005;</button></div>
+          <div><img id="mvArtT" alt="9:16 picture" style="display:none;width:60px;border-radius:6px;margin-bottom:6px"><br><label class="btn btn-ghost mv-sm mv-file">Pick 9:16&hellip;<input type="file" id="mvArtTf" accept="image/*"></label> <button class="btn btn-ghost mv-sm" id="mvArtTx" title="Remove" style="display:none">&#10005;</button></div></div>
         </div>
         <div class="card mv-card">
           <h4><span class="n">2</span>Lyrics look</h4>
@@ -2051,7 +2110,7 @@
       const bt = e.target.closest('[data-bgt]');
       if (bt) { const it = S.bg[S.fmt][+bt.dataset.bgt]; if (it) { it.start = parseT(bt.value); S.dirty = true; } bt.blur(); S.bgPending = false; renderBg(); }
     });
-    $('mvLookArtist').onclick = () => saveLook('artist'); $('mvLookAlbum').onclick = () => saveLook('album');
+    $('mvLookArtist').onclick = () => saveLook('artist'); $('mvLookAlbum').onclick = () => saveLook('album'); wirePlayerCard();
     $('mvAnim').onchange = function () { setVal('anim', this.value); syncControls(); };
     $('mvFontBtn').onclick = () => openDrawer(!FT.open);
     $('mvFavChips').addEventListener('click', (e) => { const f = e.target.closest('[data-font]'); if (f) applyFont(f.dataset.font); });

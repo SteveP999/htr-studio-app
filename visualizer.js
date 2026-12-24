@@ -408,14 +408,15 @@
     // o: { W,H,scale,t (song time),bgT (always-moving clock),cfg,lines,lyrics,total,title,artist,album,albumArt,logo,drawArt(ctx,w,h,tiny),buttons,playing,maxHold,top }
     function draw(ctx, o) {
       c = o.cfg; V.k = o.scale; V.wt = o.weight || (c.bold ? 700 : 400); const W = o.W, H = o.H, bt = o.bgT == null ? o.t : o.bgT; ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      if (o.artOnly) { const s = Math.min(W, H) * 0.94, A = { art: { x: (W - s) / 2, y: (H - s) / 2, w: s, h: s } }; backdrop(ctx, W, H, bt, o, A); particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return A; } // just the scenery; the page lays the cover on top
       const L = layout(W, H, o); backdrop(ctx, W, H, bt, o, L); if (!c.vzPartFront) particles(ctx, W, H, bt); art(ctx, L.art, bt, o); if (L.lyr) { panel(ctx, L.lyr); lyrics(ctx, L.lyr, o.t + (o.offset || 0), o); }
       panel(ctx, L.title); title(ctx, L.title, o); panel(ctx, L.wave); spectrum(ctx, L.wave, bt); if (L.prog) { panel(ctx, L.prog); let left = 0; if (o.buttons) { const q = transport(ctx, L.prog, o); left = q.left + L.prog.h * 0.12; delete q.left; Object.assign(L, q); } L.bar = progress(ctx, L.prog, o.t, o.total, left); } if (L.ctrl) Object.assign(L, slot(ctx, L.ctrl, o)); if (c.vzPartFront) particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return L;
     }
     return { tick: tick, draw: draw, state: V, cover: cover };
   }
-  // looks file: { artists: {id: look}, albums: {"id|Album": look} }. Album beats artist beats house default.
+  // looks file: { house: look, stations: {id: look}, start: {view, lyrics}, artists: {id: look}, albums: {"id|Album": look} }. Album beats artist beats house default.
   const albumKey = (a, b) => a + '|' + String(b || '').trim();
-  function lookFor(looks, artistId, album) { looks = looks || {}; return Object.assign({}, (looks.artists || {})[artistId], (looks.albums || {})[albumKey(artistId, album)]); }
+  function lookFor(looks, artistId, album, station) { looks = looks || {}; return Object.assign({}, looks.house, station && (looks.stations || {})[station], (looks.artists || {})[artistId], (looks.albums || {})[albumKey(artistId, album)]); }
   function pickLook(cfg) { const o = {}; LOOK_KEYS.forEach((k) => { if (cfg[k] !== undefined) o[k] = cfg[k]; }); return JSON.parse(JSON.stringify(o)); }
   // crop the empty padding off a logo file so it can be drawn at full size
   function trim(im) {
