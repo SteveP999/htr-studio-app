@@ -1436,7 +1436,7 @@ window.uiConfirm = function (message) {
   const NAV_GROUPS = {
     artists:    [['artists', 'Roster'], ['extras', 'Song Extras'], ['newartist', 'New Artist'], ['editartist', 'Edit Artist']],
     publishing: [['bmicat', 'Song Catalog'], ['master', 'Mastering']],
-    videos:     [['lyrics', 'Lyric Timestamps'], ['mkvideo', 'Make Video'], ['polls', 'Song Polls']],  // 'video' (Music Video bible) parked Sep 2026
+    videos:     [['lyrics', 'Lyric Timestamps'], ['mkvideo', 'Make Video'], ['looks', 'Visualizer Looks'], ['polls', 'Song Polls']],  // 'video' (Music Video bible) parked Sep 2026
     radio:      [['radio', 'Stations'], ['top20', 'Top 20']],
     admin:      [['dashboard', 'Dashboard & Runs'], ['tools', 'Local Tools']],
   };
@@ -1468,13 +1468,13 @@ window.uiConfirm = function (message) {
       b.onclick = function () { window.showTab(v); };
       sn.appendChild(b);
     });
-    ALL_VIEWS.forEach((t) => $('view-' + t).classList.toggle('hidden', t !== name));
+    ALL_VIEWS.forEach((t) => $('view-' + t).classList.toggle('hidden', t !== (name === 'looks' ? 'mkvideo' : name)));  // Visualizer Looks is Make Video with the video parts put away
     if (name !== 'lyrics') { try { $('edAudio').pause(); } catch (e) { } }   // never leave the timestamp editor playing behind another tab
     if (name === 'radio' && !radioLoaded) window.loadRadio();
     if (name === 'top20' && !t20Loaded) window.loadTop20();
     if (name === 'lyrics' && !lyrLoaded) window.loadLyrics();
     if (name === 'video' && !vidLoaded) window.loadVideo();
-    if (name === 'mkvideo' && window.MV) window.MV.onShow();
+    if ((name === 'mkvideo' || name === 'looks') && window.MV) window.MV.onShow(name === 'looks');
     if (name === 'master' && window.MS) window.MS.onShow();
     if (name === 'polls' && !pollsLoaded) window.loadPolls();
     if (name === 'bmicat' && !bmiLoaded) window.loadBmi();
@@ -6197,8 +6197,8 @@ window.uiConfirm = function (message) {
 })();
 </script>
 
-<script src="visualizer.js?v=20261227a"></script>
-<script src="make-video.js?v=20261227-tv1"></script>
+<script src="visualizer.js?v=20261229a"></script>
+<script src="make-video.js?v=20261229-looks"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20260927-auto"></script>

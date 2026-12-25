@@ -57,6 +57,7 @@
     vzDots: ['How many', 0, 150, 5, (v) => String(v)],
     vzPartSize: ['Size', 30, 300, 5, (v) => v + '%'],
     vzPartSpeed: ['Speed', 0, 300, 5, (v) => v + '%'],
+    vzEnergy: ['Energy', 0, 200, 5, (v) => (v === 0 ? 'Almost still' : v < 60 ? 'Calm' : v < 90 ? 'Easy' : v <= 110 ? 'Normal' : v < 160 ? 'Lively' : 'Wild') + ' \u00b7 ' + v + '%'],
     vzSung: ['Size of the line being sung', 50, 150, 5, (v) => v + '%'],
     vzBounce: ['Bounce', 0, 100, 5, (v) => v + '%'],
     vzBackAmt: ['Backdrop strength', 10, 100, 5, (v) => v + '%'],
@@ -376,17 +377,23 @@
   }
   async function saveLook(scope) {
     const s = S.song, stn = $('mvLookStation');
-    if ((scope === 'artist' || scope === 'album') && !s) return toast('Pick a song first', true);
+    if ((scope === 'artist' || scope === 'album' || scope === 'song') && !s) return toast('Pick a song first', true);
     if (scope === 'album' && !s.album) return toast('This song isn\u2019t on an album', true);
     if (scope === 'station' && !stn.value) return toast('Pick a station first', true);
-    const who = scope === 'album' ? s.album : scope === 'artist' ? vzArtistName() : scope === 'station' ? stn.selectedOptions[0].textContent : 'the house look';
+    const who = scope === 'song' ? '\u201c' + s.title + '\u201d' : scope === 'album' ? s.album : scope === 'artist' ? vzArtistName() : scope === 'station' ? stn.selectedOptions[0].textContent : 'the house look';
     try {
       AUTO.looks = await editFile(LOOKS, 'Visualizer look: ' + who, (L) => {
-        ['artists', 'albums', 'stations'].forEach((k) => { L[k] = L[k] || {}; }); const q = Z.pickLook(S.cfg);
-        if (scope === 'album') L.albums[Z.albumKey(s.artistId, s.album)] = q; else if (scope === 'artist') L.artists[s.artistId] = q; else if (scope === 'station') L.stations[stn.value] = q; else L.house = q;
+        ['artists', 'albums', 'stations', 'songs'].forEach((k) => { L[k] = L[k] || {}; }); const q = Z.pickLook(S.cfg);
+        if (scope === 'song') L.songs[s.id] = q; else if (scope === 'album') L.albums[Z.albumKey(s.artistId, s.album)] = q; else if (scope === 'artist') L.artists[s.artistId] = q; else if (scope === 'station') L.stations[stn.value] = q; else L.house = q;
       });
-      playerCard(); toast(scope === 'house' ? 'Saved. That\u2019s the house look now.' : 'Saved. ' + who + ' uses this look now.');
+      if (S.looksMode) S.dirty = false; lookNow(); playerCard(); toast(scope === 'house' ? 'Saved. That\u2019s the house look now.' : 'Saved. ' + who + ' uses this look now.');
     } catch (e) { toast('Couldn\u2019t save the look: ' + e.message, true); }
+  }
+  function lookNow() { // which saved look the picked song is showing
+    const b = $('mvLookNow'), s = S.song; if (!b) return; if (!s) { b.textContent = 'Pick a song to start.'; return; }
+    const L = AUTO.looks || {}, has = (g, k) => (L[g] || {})[k];
+    b.textContent = has('songs', s.id) ? 'This song has its own look.' : has('albums', Z.albumKey(s.artistId, s.album)) ? 'No look of its own yet, so it uses the album\u2019s.' : has('artists', s.artistId) ? 'No look of its own yet, so it uses the one for ' + vzArtistName() + '.' : 'Nothing saved for this song or ' + vzArtistName() + ' yet, so it gets the house look.';
+    $('mvLookOpen').href = 'https://hellotexasrecords.com/visualizer/?artist=' + encodeURIComponent(s.siteArtistId || s.artistId) + '&song=' + encodeURIComponent(s.id);
   }
   // ---- Radio and TV player card: what people see first, saved looks, full screen pictures ----
   const ARTS = '/repos/SteveP999/htr-radio/contents/visualizer-art.json'; let artFile = null, stationsIn = false;
@@ -397,6 +404,7 @@
       if (!stationsIn) { stationsIn = true; try { const r = await (await fetch('https://htr-radio.hellotexasrecords.com/radio-data.json')).json(); r.stations.forEach((q) => $('mvLookStation').add(new Option(q.name, q.id))); } catch (e) { stationsIn = false; } }
       while (c.options.length > 1) c.remove(1); if (L.house) c.add(new Option('House look', 'house'));
       ['stations', 'artists', 'albums'].forEach((k) => Object.keys(L[k] || {}).forEach((id) => { const st = Array.from($('mvLookStation').options).find((o) => o.value === id); c.add(new Option(k === 'stations' ? 'Station: ' + (st ? st.textContent : id) : k === 'artists' ? 'Artist: ' + (names[id] || id) : 'Album: ' + id.split('|').slice(1).join('|'), k + ':' + id)); }));
+      Object.keys(L.songs || {}).forEach((id) => { const q = (S.songs || []).find((x) => x.id === id); c.add(new Option('Song: ' + (q ? q.title : id), 'songs:' + id)); });
       $('mvStartView').value = (L.start && L.start.view) || 'viz'; $('mvStartLyr').value = L.start && L.start.lyrics === false ? 'off' : 'on';
     } catch (e) { /* offline: the card just stays as it is */ }
     if (!artFile) { try { artFile = JSON.parse(B().b64decode((await B().gh(ARTS + '?ref=main&cb=' + Date.now())).content)); } catch (e) { if (/404|not found/i.test(String(e && e.message))) artFile = {}; } }
@@ -418,8 +426,9 @@
     } catch (e) { toast('That didn\u2019t save: ' + e.message, true); }
   }
   function wirePlayerCard() {
+    $('mvLookSong').onclick = $('mvLookSong2').onclick = () => saveLook('song'); $('mvLookArtist2').onclick = () => saveLook('artist');
     $('mvLookHouse').onclick = () => saveLook('house'); $('mvLookStationGo').onclick = () => saveLook('station');
-    $('mvLookClear').onchange = async function () { const v = this.value, n = this.selectedOptions[0].textContent; this.value = ''; if (!v) return; try { AUTO.looks = await editFile(LOOKS, 'Remove visualizer look: ' + n, (L) => { if (v === 'house') delete L.house; else { const i = v.indexOf(':'); delete (L[v.slice(0, i)] || {})[v.slice(i + 1)]; } }); playerCard(); toast('Removed: ' + n); } catch (e) { toast('Couldn\u2019t remove it: ' + e.message, true); } };
+    $('mvLookClear').onchange = async function () { const v = this.value, n = this.selectedOptions[0].textContent; this.value = ''; if (!v) return; try { AUTO.looks = await editFile(LOOKS, 'Remove visualizer look: ' + n, (L) => { if (v === 'house') delete L.house; else { const i = v.indexOf(':'); delete (L[v.slice(0, i)] || {})[v.slice(i + 1)]; } }); lookNow(); playerCard(); toast('Removed: ' + n); } catch (e) { toast('Couldn\u2019t remove it: ' + e.message, true); } };
     $('mvStartSave').onclick = async () => { try { AUTO.looks = await editFile(LOOKS, 'Player start settings', (L) => { L.start = { view: $('mvStartView').value, lyrics: $('mvStartLyr').value === 'on' }; }); toast('Saved. That\u2019s what new listeners see first.'); } catch (e) { toast('Couldn\u2019t save it: ' + e.message, true); } };
     $('mvArtScope').onchange = playerCard;
     [['W', 'w'], ['T', 't']].forEach((q) => { $('mvArt' + q[0] + 'f').onchange = async function () { const f = this.files[0]; this.value = ''; if (f) await saveArt(f, q[1]); }; $('mvArt' + q[0] + 'x').onclick = () => saveArt(null, q[1]); });
@@ -561,10 +570,12 @@
   }
   function toggleFav(n) { const i = FT.fav.indexOf(n); if (i >= 0) FT.fav.splice(i, 1); else FT.fav.push(n); saveFontData(); renderFontBtn(); renderDrawer(); }
   function applyFont(n) {
+    if (FT.target === 'vzTitleFont') { S.cfg.vzTitleFont = n; S.dirty = true; ensureFont(n, 400); renderFontBtn(); return; }
     setVal('font', n);
     ensureCurrentFont(); renderFontBtn(); renderDrawer();
   }
   function renderFontBtn() {
+    document.querySelectorAll('#view-mkvideo [data-fontfor]').forEach((b) => { const k = b.dataset.fontfor, n = S.cfg[k] || S.cfg.font; ensureFont(n, 400); b.innerHTML = '<span style="font-family:\'' + esc(n) + '\',sans-serif;font-size:22px;line-height:1">' + esc(n) + '</span><span class="mv-dim">' + (k === 'font' ? 'lyrics' : S.cfg[k] ? 'song title' : 'song title, same as lyrics') + ' \u25b8</span>'; });
     const b = $('mvFontBtn'); if (!b) return;
     const cur = getVal('font');
     ensureFont(cur, 400);
@@ -585,7 +596,7 @@
     const cats = ['fav', 'all'].concat(Array.from(new Set(all.map((f) => f.c))));
     const q = FT.q.trim().toLowerCase();
     let list = FT.tab === 'fav' ? FT.fav.map(fontInfo) : FT.tab === 'all' ? all : all.filter((f) => f.c === FT.tab);
-    if (q) list = (FT.tab === 'fav' ? list : all).filter((f) => f.n.toLowerCase().indexOf(q) >= 0);
+    if (q) list = all.filter((f) => f.n.toLowerCase().indexOf(q) >= 0);
     $('mvFtTabs').innerHTML = cats.map((c) => '<span class="mv-ftab' + (c === FT.tab ? ' on' : '') + '" data-ftab="' + esc(c) + '">' + (c === 'fav' ? '★ Favorites (' + FT.fav.length + ')' : c === 'all' ? 'All (' + all.length + ')' : esc(c)) + '</span>').join('');
     const sample = esc(sampleText()), w = fontWeight();
     $('mvFtList').innerHTML = list.length ? list.map((f) => '<div class="mv-fcard' + (f.n === getVal('font') ? ' on' : '') + '" data-font="' + esc(f.n) + '">'
@@ -601,7 +612,7 @@
     $('mvFtList').querySelectorAll('[data-lazy]').forEach((el) => fontObs.observe(el));
   }
   function openDrawer(on) {
-    FT.open = on; $('mvFontDrawer').classList.toggle('hidden', !on);
+    FT.open = on; if (!on) FT.target = 'font'; $('mvFtFor').textContent = FT.target === 'vzTitleFont' ? 'Song title font' : 'Fonts'; $('mvFontDrawer').classList.toggle('hidden', !on);
     if (on) { FT.tab = FT.fav.length ? 'fav' : 'all'; $('mvFtSearch').value = FT.q = ''; renderDrawer(); setTimeout(() => $('mvFtSearch').focus(), 50); }
   }
   async function addGoogleFont() {
@@ -717,6 +728,8 @@
   .hk-made{color:var(--ok);font-size:12px;min-width:50px}
   .hk-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
   .hk-foot .mv-chk{margin:0}
+  .mv-lkonly{display:none} .looks .mv-lkonly{display:block} .looks .mv-row.mv-lkonly{display:flex} .looks span.mv-lkonly{display:inline}
+  .looks .mv-vid{display:none !important}
   `;
   const seg = (g, opts) => '<div class="mv-seg" data-g="' + g + '">' + opts.map((o) => '<button data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
   const vzSel = (k, list) => '<select data-sel="' + k + '" style="margin-bottom:6px">' + list.map((o) => '<option value="' + o[0] + '">' + o[1] + '</option>').join('') + '</select>';
@@ -735,15 +748,20 @@
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     $('view-mkvideo').innerHTML = `
     <div class="card" style="max-width:none">
-      <h3>Make Video <span id="mvSongName" style="color:var(--muted);font-weight:normal;font-size:15px"></span></h3>
-      <div class="sub">Pick a song &mdash; its audio and saved lyric timestamps load on their own. Add a background (your cinemagraph video, or stills),
+      <h3><span id="mvHead">Make Video</span> <span id="mvSongName" style="color:var(--muted);font-weight:normal;font-size:15px"></span></h3>
+      <div class="sub mv-lkonly">How each song looks on the TV app, the radio and the visualizer. Pick a song, press play, make it look right, then save it. Nothing here changes your lyric videos.</div>
+      <div class="sub mv-vid">Pick a song &mdash; its audio and saved lyric timestamps load on their own. Add a background (your cinemagraph video, or stills),
       style the lyrics, then hit Make Video at the bottom. It renders right here in the browser, so it works on any computer (Chrome or Edge).</div>
       <div class="mv-grid2">
         <div><span class="mv-lab">Artist</span><select id="mvArtist"></select></div>
         <div><span class="mv-lab">Song</span><select id="mvSong"></select></div>
       </div>
-      <div id="mvStatus" class="mv-status"></div>
-      <div class="save-bar" style="margin-top:14px">
+      <div class="mv-lkonly" id="mvLookBar" style="margin-top:14px">
+        <div class="mv-row" style="flex-wrap:wrap"><button class="btn btn-red mv-sm" id="mvLookSong">Save for this song</button><button class="btn btn-blue mv-sm" id="mvLookArtist2">Save for every song by this artist</button><a class="btn btn-ghost mv-sm" id="mvLookOpen" target="_blank" rel="noopener" style="text-decoration:none">See it in the player</a></div>
+        <div class="mv-dim" id="mvLookNow">Pick a song to start.</div>
+      </div>
+      <div id="mvStatus" class="mv-status mv-vid"></div>
+      <div class="save-bar mv-vid" style="margin-top:14px">
         <button class="btn btn-blue mv-sm" id="mvFolderBtn">&#128193; Pick song folder</button>
         <button class="btn btn-ghost mv-sm" id="mvReload" title="Pull the latest saved timestamps">&#8635; Reload timestamps</button>
         <button class="btn btn-ghost mv-sm" id="mvEditTs">Edit timestamps</button>
@@ -758,9 +776,10 @@
           <canvas id="mvCanvas"></canvas>
           <div class="mv-transport"><button class="mv-pp" id="mvPP">&#9654;</button><input type="range" id="mvSeek" min="0" max="1000" value="0"><span id="mvTime" class="mv-time">0:00 / 0:00</span></div>
         </div>
-        <div class="mv-dim" style="margin:7px 2px">Drag the lyrics on the frame to move them &middot; click a word to stress it &middot; Space = play/pause.</div>
-        <div class="mv-tabs"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button></div>
-        <div id="mvLinesPane">
+        <div class="mv-row mv-lkonly"><button class="btn btn-ghost mv-sm" data-lkfmt="16">TV / computer</button><button class="btn btn-ghost mv-sm" data-lkfmt="9">Phone</button></div>
+        <div class="mv-dim mv-vid" style="margin:7px 2px">Drag the lyrics on the frame to move them &middot; click a word to stress it &middot; Space = play/pause.</div>
+        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button></div>
+        <div id="mvLinesPane" class="mv-vid">
         <div class="mv-tsbar hidden" id="mvTsBar">
           <button class="btn btn-ghost mv-sm" id="mvAddLine" title="Add a new lyric line at the current playhead">+ Line at playhead</button>
           <button class="btn btn-ghost mv-sm" id="mvAddGap" title="Clear the screen at the current playhead (instrumental / breath)">+ Clear screen here</button>
@@ -804,7 +823,7 @@
         </div>
       </div>
       <div>
-        <div class="card mv-card">
+        <div class="card mv-card mv-vid">
           <h4><span class="n">1</span>Backgrounds</h4>
           ${seg('fmt', [['16', '16:9 &middot; YouTube'], ['9', '9:16 &middot; Shorts']])}
           <div class="mv-dim">Each frame size has its own set. A video loops for its whole slot &mdash; one video = the whole song. Start times are optional (blank = auto).</div>
@@ -827,13 +846,20 @@
           <div class="mv-dim" id="mvFinalLen" style="margin-top:4px"></div>
         </div>
         <div class="card mv-card">
-          <h4><span class="n">&#9835;</span>Video style</h4>
-          ${seg('viz', [['false', 'Lyric video'], ['true', 'Visualizer']])}
-          <div class="mv-dim">Visualizer = song cover, scrolling lyrics, title and live spectrum, with the album cover and HTR logo underneath. It fills itself in from the catalog, so there\u2019s nothing to add. Put a clip in Backgrounds and it plays in the art panel instead of the cover. Font and UPPERCASE come from <b>Lyrics look</b>.</div>
+          <h4><span class="n">&#9835;</span><span class="mv-vid">Video style</span><span class="mv-lkonly">The look</span></h4>
+          <div class="mv-vid">${seg('viz', [['false', 'Lyric video'], ['true', 'Visualizer']])}</div>
+          <div class="mv-dim mv-vid">Visualizer = song cover, scrolling lyrics, title and live spectrum, with the album cover and HTR logo underneath. It fills itself in from the catalog, so there\u2019s nothing to add. Put a clip in Backgrounds and it plays in the art panel instead of the cover. Font and UPPERCASE come from <b>Lyrics look</b>.</div>
           <div id="mvVzBox">
+          <span class="mv-lab">Energy</span>
+          ${slider('vzEnergy')}
+          <div class="mv-dim">One slider for the whole mood: how fast things move, how many float by, and how hard it all reacts to the beat.</div>
           <span class="mv-lab">Design</span>
           <div class="mv-fchips">${Object.keys(Z.PRESETS).map((n) => '<span class="mv-fchip" data-vzp="' + n + '">' + n + '</span>').join('')}</div>
           <div class="mv-colors"><label>Accent<input type="color" data-col="vzAccent"></label><label>Second<input type="color" data-col="vzAccent2"></label><label>Backdrop<input type="color" data-col="vzBg"></label></div>
+          <span class="mv-lab">Fonts</span>
+          <button class="mv-fontbtn" data-fontfor="font" title="Browse fonts"></button>
+          <button class="mv-fontbtn" data-fontfor="vzTitleFont" title="Browse fonts" style="margin-top:6px"></button>
+          <div class="mv-lkonly">${seg('bold', [['false', 'Regular'], ['true', 'Bold']])}${seg('upper', [['true', 'UPPERCASE'], ['false', 'Normal case']])}<div class="mv-colors"><label>Text color<input type="color" data-col="text"></label></div></div>
           <span class="mv-lab">Panels</span>
           ${seg('vzPanel', [['neon', 'Neon outline'], ['glass', 'Glass'], ['none', 'None']])}
           <span class="mv-lab">Art shape</span>
@@ -845,6 +871,8 @@
           ${seg('vzCaps', [['true', 'Peak markers'], ['false', 'No peaks']])}
           <span class="mv-lab">Floating things</span>
           ${vzSel('vzPart', Z.PARTICLES)}
+          <div class="mv-dim" style="margin-bottom:4px">Mix in a second kind:</div>
+          ${vzSel('vzPart2', [['none', 'Nothing else']].concat(Z.PARTICLES))}
           ${vzPalBox('vzPartPal')}
           ${slider('vzDots')}${slider('vzPartSize')}${slider('vzPartSpeed')}
           ${seg('vzPartFront', [['false', 'Behind everything'], ['true', 'In front']])}
@@ -860,9 +888,9 @@
           ${seg('vzProg', [['true', 'Progress bar'], ['false', 'Hide it']])}
           ${seg('vzSlot', [['brand', 'Album art + HTR logo'], ['none', 'Hide them']])}
           <span class="mv-lab">Use this look for</span>
-          <div class="mv-row"><button class="btn btn-blue mv-sm" id="mvLookArtist">Every song by this artist</button><button class="btn btn-ghost mv-sm" id="mvLookAlbum">Just this album</button></div>
+          <div class="mv-row" style="flex-wrap:wrap"><button class="btn btn-red mv-sm" id="mvLookSong2">This song</button><button class="btn btn-blue mv-sm" id="mvLookArtist">Every song by this artist</button><button class="btn btn-ghost mv-sm" id="mvLookAlbum">Just this album</button></div>
           <div class="mv-row"><select id="mvLookStation"><option value="">Pick a radio station&hellip;</option></select><button class="btn btn-ghost mv-sm" id="mvLookStationGo">That station</button><button class="btn btn-ghost mv-sm" id="mvLookHouse">Everything else</button></div>
-          <div class="mv-dim">\u201cEverything else\u201d is the house look. A station look beats it, an artist look beats that, and an album look beats them all. Listeners can still change their own copy.</div>
+          <div class="mv-dim">\u201cEverything else\u201d is the house look. A station look beats it, an artist look beats that, then an album look, and a song\u2019s own look beats them all. Listeners can still change their own copy.</div>
           <div class="mv-row"><select id="mvLookClear"><option value="">Remove a saved look&hellip;</option></select></div>
           <div class="mv-dim">New songs open with it already on, and the radio player uses it too. <a href="https://hellotexasrecords.com/visualizer/" target="_blank" rel="noopener">Open the radio preview</a></div>
           </div>
@@ -878,7 +906,7 @@
           <div class="mv-row" style="align-items:flex-start"><div><img id="mvArtW" alt="16:9 picture" style="display:none;width:150px;border-radius:6px;margin-bottom:6px"><br><label class="btn btn-ghost mv-sm mv-file">Pick 16:9&hellip;<input type="file" id="mvArtWf" accept="image/*"></label> <button class="btn btn-ghost mv-sm" id="mvArtWx" title="Remove" style="display:none">&#10005;</button></div>
           <div><img id="mvArtT" alt="9:16 picture" style="display:none;width:60px;border-radius:6px;margin-bottom:6px"><br><label class="btn btn-ghost mv-sm mv-file">Pick 9:16&hellip;<input type="file" id="mvArtTf" accept="image/*"></label> <button class="btn btn-ghost mv-sm" id="mvArtTx" title="Remove" style="display:none">&#10005;</button></div></div>
         </div>
-        <div class="card mv-card">
+        <div class="card mv-card mv-vid">
           <h4><span class="n">2</span>Lyrics look</h4>
           <span class="mv-lab" style="margin-top:0">Changes apply to</span>
           ${seg('move', [['all', 'All lines'], ['line', 'This line only']])}
@@ -903,7 +931,7 @@
           ${slider('offset')}${slider('maxHold')}
           <div class="mv-dim">Gaps and instrumentals come from your timestamps: a line clears at the next [section] or [gap] marker.</div>
         </div>
-        <div class="card mv-card">
+        <div class="card mv-card mv-vid">
           <h4><span class="n">3</span>Make video</h4>
           ${seg('lyricsOn', [['true', 'With lyrics'], ['false', 'No lyrics (clean)']])}
           ${seg('out', [['16', '16:9'], ['9', '9:16'], ['both', 'Both at once']])}
@@ -921,7 +949,7 @@
       </div>
     </div>
     <div id="mvFontDrawer" class="mv-drawer hidden">
-      <div class="mv-drhead"><b>Fonts</b><span class="mv-dim">click to try it on the preview \u00b7 \u2606 to favorite</span><button class="btn btn-ghost mv-sm" id="mvFtClose">Done</button></div>
+      <div class="mv-drhead"><b id="mvFtFor">Fonts</b><span class="mv-dim">click to try it on the preview \u00b7 \u2606 to favorite</span><button class="btn btn-ghost mv-sm" id="mvFtClose">Done</button></div>
       <input id="mvFtSearch" placeholder="Search fonts\u2026">
       <input id="mvFtSample" placeholder="Sample text (blank = the current lyric)">
       <div id="mvFtTabs" class="mv-ftabs"></div>
@@ -995,7 +1023,7 @@
     $('mvAnim').value = getVal('anim'); renderFontBtn(); $('mvKen').checked = !!S.cfg.kenburns;
     if ($('mvVzBox')) $('mvVzBox').classList.toggle('hidden', !S.cfg.viz);
     document.querySelectorAll('#view-mkvideo [data-sel]').forEach((e) => { const v = S.cfg[e.dataset.sel]; e.value = v === 'line' ? 'scope' : v; }); vzPalFill();
-    if (S.cfg.viz) { ensureFont(S.cfg.font, 400); ensureFont(S.cfg.font, 700); }
+    if (S.cfg.viz) { if (S.cfg.vzTitleFont) ensureFont(S.cfg.vzTitleFont, 400); ensureFont(S.cfg.font, 400); ensureFont(S.cfg.font, 700); }
     const fl = $('mvFinalLen');
     if (fl) fl.textContent = S.total ? ('Final video length: ' + fmtS((S.cfg.introHold || 0) + S.total + (S.cfg.endHold || 0)) + ' \u2014 song itself is ' + fmtS(S.total)) : '';
     const k = tgtKey();
@@ -1277,15 +1305,17 @@
     audio.src = src || ''; S.audioName = src ? nameOf(src) : '';
     const bits = [];
     loadAuto(song);
-    let look = {}; try { look = Z.lookFor(AUTO.looks || await loadLooks(), song.artistId, song.album); } catch (e) { /* offline: house look */ }
-    if (Object.keys(look).length) S.cfg = Object.assign(S.cfg, clone(look), { viz: true });
+    let look = {}; try { look = Z.lookFor(AUTO.looks || await loadLooks(), song.artistId, song.album, '', song.id); } catch (e) { /* offline: house look */ }
+    const own = ((AUTO.looks || {}).songs || {})[song.id];
+    if (S.looksMode) S.cfg = Object.assign(S.cfg, clone(Object.keys(look).length ? look : Object.assign({}, Z.PRESETS['Texas Night'], { vzArt: 'square' })), { viz: true }); // what the player would show today
+    else if (Object.keys(look).length) S.cfg = Object.assign(S.cfg, clone(look), { viz: true });
     const hasTs = await loadTimestamps();
     bits.push(hasTs ? [true, S.lines.length + ' lyric lines'] : [false, 'no saved timestamps yet']);
     bits.push(src ? [true, 'audio'] : [false, 'no MP3 link on this song \u2014 pick its folder and click the MP3']);
     try {
       const f = await b.gh(P('data/video-projects/' + song.id + '.json?ref=main'));
       const p = JSON.parse(b.b64decode(f.content));
-      S.cfg = Object.assign(clone(DEF), clone(look), p.cfg || {});
+      if (!S.looksMode) { S.cfg = Object.assign(clone(DEF), clone(look), p.cfg || {}); if (own && S.cfg.viz) Object.assign(S.cfg, clone(own)); }
       ['16', '9'].forEach((k) => { S.bg[k] = ((p.bg && p.bg[k]) || []).map(itemFrom); S.end[k] = p.end && p.end[k] ? itemFrom(p.end[k]) : null; S.logo[k] = p.logo && p.logo[k] ? itemFrom(p.logo[k]) : null; });
       S.hooks = (Array.isArray(p.hooks) ? p.hooks : []).filter((h) => h && HK[h.type]).map((h) => Object.assign({ id: ++_uid, on: true }, h));
       bits.push([true, 'saved video setup loaded']);
@@ -1293,7 +1323,7 @@
     S.statusBits = bits; showStatus();
     if (S.dirFiles.length) await afterFolder();
     renderLines(); renderBg(); renderEnd(); renderLogo(); syncControls();
-    ensureCurrentFont();
+    ensureCurrentFont(); lookNow();
     hkRenderList(); if (H.mode === 'hooks') { hkDraw(); hkAnalyze(); }
   }
   async function saveSetup() {
@@ -2112,7 +2142,8 @@
     });
     $('mvLookArtist').onclick = () => saveLook('artist'); $('mvLookAlbum').onclick = () => saveLook('album'); wirePlayerCard();
     $('mvAnim').onchange = function () { setVal('anim', this.value); syncControls(); };
-    $('mvFontBtn').onclick = () => openDrawer(!FT.open);
+    $('mvFontBtn').onclick = () => { FT.target = 'font'; openDrawer(!FT.open); };
+    root.addEventListener('click', (e) => { const b = e.target.closest('[data-fontfor]'); if (b) { FT.target = b.dataset.fontfor; openDrawer(true); } const f = e.target.closest('[data-lkfmt]'); if (f) { setFmt(f.dataset.lkfmt); syncControls(); } });
     $('mvFavChips').addEventListener('click', (e) => { const f = e.target.closest('[data-font]'); if (f) applyFont(f.dataset.font); });
     $('mvFontDrawer').addEventListener('click', (e) => {
       const st = e.target.closest('[data-star]'); if (st) { toggleFav(st.dataset.star); return; }
@@ -2221,8 +2252,10 @@
     $('view-mkvideo').style.setProperty('--mvTop', (top + 8) + 'px');
   }
   window.addEventListener('resize', () => { if (built) placeUnderHeader(); });
-  async function onShow() {
-    build();
+  async function onShow(looks) {
+    build(); looks = looks === true; const swap = !!S.looksMode !== looks; S.looksMode = looks; $('view-mkvideo').classList.toggle('looks', looks); $('mvHead').textContent = looks ? 'Visualizer Looks' : 'Make Video';
+    if (swap && looks && H.mode === 'hooks') hkMode('lines');
+    if (swap && S.song) { const id = S.song.id; if (!S.rec && !(S.dirty || S.tsDirty)) pickSong(id); else if (looks) { S.cfg.viz = true; syncControls(); } }
     placeUnderHeader();
     if (!FT.ready) { FT.ready = true; loadFontData().then(() => { renderFontBtn(); ensureCurrentFont(); }); }
     if (!S.songs) {

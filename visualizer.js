@@ -11,11 +11,12 @@
     vzAccent: '#ff2d8a', vzAccent2: '#7a1bff', vzBg: '#07070b', vzPanel: 'neon', vzArt: 'square',
     vzSpec: 'bars', vzBarPal: ['#ff2d8a', '#ff8a3d', '#ffd23f', '#7a1bff'], vzBars: 56, vzBounce: 60, vzCaps: true,
     vzBack: 'glow', vzBackAmt: 70, vzPart: 'dots', vzPartPal: ['#ffffff', '#ff2d8a', '#ffd23f'], vzDots: 60, vzPartSize: 100, vzPartSpeed: 100, vzPartFront: false,
-    vzGlow: 18, vzRadius: 22, vzFloor: 60, vzSlot: 'brand', vzProg: true, vzSung: 100, font: 'Bebas Neue', text: '#ffffff', upper: true
+    vzGlow: 18, vzRadius: 22, vzFloor: 60, vzSlot: 'brand', vzProg: true, vzSung: 100, vzEnergy: 100, vzPart2: 'none', vzTitleFont: '', font: 'Bebas Neue', text: '#ffffff', upper: true
   };
   const LOOK_KEYS = Object.keys(DEF).concat('bold');
   const PARTICLES = [['dots', 'Dots'], ['snow', 'Snowflakes'], ['notes', 'Music notes'], ['stars', 'Lone stars'], ['embers', 'Embers'], ['fireflies', 'Fireflies'],
-    ['bubbles', 'Bubbles'], ['hearts', 'Hearts'], ['confetti', 'Confetti'], ['rain', 'Rain'], ['leaves', 'Leaves'], ['sparkles', 'Sparkles']];
+    ['bubbles', 'Bubbles'], ['hearts', 'Hearts'], ['confetti', 'Confetti'], ['rain', 'Rain'], ['leaves', 'Leaves'], ['sparkles', 'Sparkles'],
+    ['butterflies', 'Butterflies'], ['petals', 'Rose petals'], ['balloons', 'Balloons'], ['horseshoes', 'Horseshoes'], ['guitars', 'Guitars'], ['feathers', 'Feathers']];
   const SPECTRA = [['bars', 'Bars'], ['mirror', 'Mirrored'], ['led', 'LED meter'], ['curve', 'Analyzer'], ['scope', 'Scope'], ['ribbon', 'Ribbons'], ['matrix', 'Dot matrix'], ['vu', 'VU needles']];
   const BACKS = [['plain', 'Plain'], ['glow', 'Color glow'], ['aurora', 'Aurora'], ['stage', 'Stage lights'], ['bokeh', 'City bokeh'], ['smoke', 'Smoke'],
     ['night', 'Texas night'], ['sunset', 'Sunset'], ['grid', 'Neon grid'], ['rays', 'Sunburst'], ['pulse', 'Beat rings']];
@@ -117,6 +118,12 @@
     else if (kind === 'bubbles') { x.lineWidth = 2.5; x.globalAlpha = 0.9; x.beginPath(); x.arc(0, 0, 40, 0, TAU); x.stroke(); x.globalAlpha = 0.13; x.fill(); x.globalAlpha = 0.9; x.lineWidth = 5; x.beginPath(); x.arc(0, 0, 29, Math.PI * 1.1, Math.PI * 1.45); x.stroke(); }
     else if (kind === 'confetti') { if (v === 0) x.fillRect(-18, -30, 36, 60); else if (v === 1) { x.beginPath(); x.arc(0, 0, 24, 0, TAU); x.fill(); } else { x.lineWidth = 9; x.beginPath(); x.moveTo(-34, 10); x.bezierCurveTo(-16, -34, 8, 34, 34, -10); x.stroke(); } }
     else if (kind === 'leaves') { x.beginPath(); x.moveTo(0, -42); x.bezierCurveTo(34, -18, 26, 22, 0, 34); x.bezierCurveTo(-26, 22, -34, -18, 0, -42); x.fill(); x.strokeStyle = 'rgba(0,0,0,0.35)'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(0, -34); x.lineTo(0, 46); x.moveTo(0, -6); x.lineTo(13, -16); x.moveTo(0, -6); x.lineTo(-13, -16); x.moveTo(0, 12); x.lineTo(13, 2); x.moveTo(0, 12); x.lineTo(-13, 2); x.stroke(); }
+    else if (kind === 'butterflies') { [-1, 1].forEach((d) => { x.save(); x.scale(1, d); x.fillStyle = col; x.beginPath(); x.moveTo(-1, 2); x.bezierCurveTo(-12, 10, -40, 14, -36, 27); x.bezierCurveTo(-32, 38, -8, 30, 1, 4); x.fill(); x.beginPath(); x.moveTo(3, 2); x.bezierCurveTo(-8, 22, -10, 46, 14, 47); x.bezierCurveTo(38, 47, 34, 18, 8, 2); x.fill(); x.strokeStyle = 'rgba(0,0,0,0.45)'; x.lineWidth = 3; x.beginPath(); x.moveTo(-6, 34); x.bezierCurveTo(-4, 47, 8, 47, 16, 45.5); x.bezierCurveTo(30, 44, 32, 30, 26, 19); x.stroke(); x.lineWidth = 1.4; x.beginPath(); x.moveTo(6, 5); x.lineTo(4, 40); x.moveTo(6, 5); x.lineTo(17, 40); x.moveTo(7, 4); x.lineTo(26, 30); x.moveTo(0, 5); x.lineTo(-27, 27); x.stroke(); x.fillStyle = 'rgba(255,255,255,0.6)'; [[-24, 25, 3.5], [20, 38, 2.4], [26, 30, 2]].forEach((q) => { x.beginPath(); x.arc(q[0], q[1], q[2], 0, TAU); x.fill(); }); x.restore(); }); x.fillStyle = x.strokeStyle = mixHex(col, '#1a100a', 0.8); x.beginPath(); x.ellipse(-2, 0, 18, 3, 0, 0, TAU); x.fill(); x.lineWidth = 1.6; x.beginPath(); x.moveTo(14, 1); x.quadraticCurveTo(27, 3, 33, 11); x.moveTo(14, -1); x.quadraticCurveTo(27, -3, 33, -11); x.stroke(); }
+    else if (kind === 'petals') { x.beginPath(); x.moveTo(0, 38); x.bezierCurveTo(-40, 18, -34, -34, -8, -32); x.quadraticCurveTo(0, -24, 8, -32); x.bezierCurveTo(34, -34, 40, 18, 0, 38); x.fill(); const g = x.createLinearGradient(0, -32, 0, 38); g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0.25)'); x.fillStyle = g; x.fill(); }
+    else if (kind === 'balloons') { x.lineWidth = 1.6; x.globalAlpha = 0.6; x.beginPath(); x.moveTo(0, 20); x.bezierCurveTo(-7, 30, 7, 36, 0, 46); x.stroke(); x.globalAlpha = 0.92; x.beginPath(); x.ellipse(0, -14, 24, 30, 0, 0, TAU); x.fill(); x.beginPath(); x.moveTo(0, 14); x.lineTo(-5, 22); x.lineTo(5, 22); x.fill(); x.fillStyle = 'rgba(255,255,255,0.5)'; x.beginPath(); x.ellipse(-9, -25, 5, 9, 0.5, 0, TAU); x.fill(); }
+    else if (kind === 'horseshoes') { x.lineCap = 'butt'; x.lineWidth = 13; x.beginPath(); x.arc(0, -4, 27, Math.PI * 0.78, Math.PI * 2.22); x.stroke(); x.beginPath(); x.moveTo(-22, 14); x.lineTo(-17, 34); x.moveTo(22, 14); x.lineTo(17, 34); x.stroke(); x.fillStyle = 'rgba(0,0,0,0.6)'; for (let i = 0; i < 7; i++) { const a = Math.PI * (0.86 + i * 0.213); x.beginPath(); x.arc(Math.cos(a) * 27, -4 + Math.sin(a) * 27, 2.6, 0, TAU); x.fill(); } }
+    else if (kind === 'guitars') { x.rotate(0.5); x.beginPath(); x.ellipse(0, 24, 19, 17, 0, 0, TAU); x.ellipse(0, 3, 14, 12, 0, 0, TAU); x.fill(); x.fillRect(-3, -36, 6, 34); x.fillRect(-5.5, -46, 11, 12); x.fillStyle = 'rgba(0,0,0,0.6)'; x.beginPath(); x.arc(0, 11, 6, 0, TAU); x.fill(); x.fillRect(-7, 27, 14, 3); }
+    else if (kind === 'feathers') { x.beginPath(); x.moveTo(0, -44); x.bezierCurveTo(22, -24, 18, 14, 2, 30); x.bezierCurveTo(-16, 16, -20, -20, 0, -44); x.fill(); x.strokeStyle = 'rgba(0,0,0,0.3)'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -40); x.quadraticCurveTo(3, 0, 1, 46); [-22, -8, 6, 18].forEach((y) => { x.moveTo(1, y + 6); x.lineTo(13, y - 5); x.moveTo(1, y + 6); x.lineTo(-12, y - 5); }); x.stroke(); }
     else if (kind === 'embers' || kind === 'fireflies') { soft(44, 0.9); x.fillStyle = mixHex(col, '#ffffff', 0.6); x.beginPath(); x.arc(0, 0, 7, 0, TAU); x.fill(); }
     else if (kind === 'soft') { const g = x.createRadialGradient(0, 0, 0, 0, 0, 47); g.addColorStop(0, rgba(col, 1)); g.addColorStop(0.5, rgba(col, 0.4)); g.addColorStop(1, rgba(col, 0)); x.fillStyle = g; x.fillRect(-48, -48, 96, 96); }
     else if (kind === 'disc') { const g = x.createRadialGradient(0, 0, 0, 0, 0, 44); g.addColorStop(0, rgba(col, 0.55)); g.addColorStop(0.82, rgba(col, 0.7)); g.addColorStop(0.92, rgba(col, 1)); g.addColorStop(1, rgba(col, 0)); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 44, 0, TAU); x.fill(); }
@@ -128,7 +135,9 @@
     dots: { vy: -1, s: [1.5, 7], sway: 0, spin: 0, n: 1 }, snow: { vy: 1.5, s: [8, 34], sway: 0.03, spin: 0.35, n: 3 }, notes: { vy: -1.3, s: [26, 58], sway: 0.025, spin: 0, tilt: 0.3, n: 5 },
     stars: { vy: -0.8, s: [12, 36], sway: 0.01, spin: 0.4, n: 2 }, embers: { vy: -3, s: [10, 34], sway: 0.03, spin: 0, n: 1, add: 1, flick: 9 }, fireflies: { vy: -0.25, s: [18, 44], sway: 0.05, spin: 0, n: 1, add: 1, flick: 1.6 },
     bubbles: { vy: -1.8, s: [12, 60], sway: 0.02, spin: 0, n: 1 }, hearts: { vy: -1.5, s: [14, 40], sway: 0.025, spin: 0, tilt: 0.25, n: 1 }, confetti: { vy: 3, s: [12, 26], sway: 0.03, spin: 2.4, flip: 1, n: 3 },
-    rain: { vy: 34, s: [1, 2.6], sway: 0, spin: 0, n: 1 }, leaves: { vy: 1.8, s: [22, 50], sway: 0.07, spin: 0.7, flip: 0.5, n: 1 }, sparkles: { vy: -0.3, s: [12, 40], sway: 0, spin: 0, n: 1, add: 1, flick: 2.6 }
+    rain: { vy: 34, s: [1, 2.6], sway: 0, spin: 0, n: 1 }, leaves: { vy: 1.8, s: [22, 50], sway: 0.07, spin: 0.7, flip: 0.5, n: 1 }, sparkles: { vy: -0.3, s: [12, 40], sway: 0, spin: 0, n: 1, add: 1, flick: 2.6 },
+    butterflies: { vy: -0.7, s: [30, 66], sway: 0.09, spin: 0, tilt: 0.5, flap: 9, face: -1.1, n: 1 }, petals: { vy: 1.4, s: [16, 38], sway: 0.08, spin: 0.8, flip: 0.7, n: 1 }, balloons: { vy: -1.7, s: [40, 92], sway: 0.02, spin: 0, tilt: 0.12, n: 1 },
+    horseshoes: { vy: -0.9, s: [24, 52], sway: 0.015, spin: 0.5, n: 1 }, guitars: { vy: -1.1, s: [34, 74], sway: 0.03, spin: 0, tilt: 0.4, n: 1 }, feathers: { vy: 0.9, s: [26, 60], sway: 0.11, spin: 0, tilt: 0.9, flip: 0.3, n: 1 }
   };
   const SEEDS = []; (function () { let sd = 1234567; const rnd = () => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd / 0x7fffffff; }; for (let i = 0; i < 150; i++) SEEDS.push({ x: rnd(), y: rnd(), r: rnd(), v: rnd(), a: rnd(), k: Math.floor(rnd() * 997) }); })();
 
@@ -139,11 +148,12 @@
     const glow = (ctx, px, col) => { ctx.shadowColor = col || c.vzAccent; ctx.shadowBlur = px * V.k; };
     const F = (px, w) => (w || 400) + ' ' + px.toFixed(1) + 'px "' + c.font + '", "Barlow Condensed", sans-serif';
 
+    const energy = () => clamp((c.vzEnergy == null ? 100 : c.vzEnergy) / 100, 0, 2); // 0 = almost still, 1 = normal, 2 = wild
     // once per frame. src = { freq: Uint8Array, time: Uint8Array, hz: Hz per bin } or null when nothing is playing
     function tick(cfg, src) {
       c = cfg; const n = clamp(Math.round(c.vzBars) || 56, 8, 128), now = performance.now() / 1000, dt = clamp(now - (V.last || now - 0.033), 0.005, 0.08); V.last = now;
       if (V.bars.length !== n) { V.bars = new Array(n).fill(0); V.vel = new Array(n).fill(0); V.caps = new Array(n).fill(0); V.capV = new Array(n).fill(0); V.mn = new Array(n).fill(0.4); V.mx = new Array(n).fill(0.6); }
-      const b01 = (c.vzBounce == null ? 60 : c.vzBounce) / 100, raw = new Array(n); let peak = 0;
+      const en = energy(), b01 = clamp((c.vzBounce == null ? 60 : c.vzBounce) / 100 * (0.25 + 0.75 * en), 0, 1), tall = en < 1 ? 0.5 + 0.5 * en : 1, raw = new Array(n); let peak = 0;
       for (let i = 0; i < n; i++) {
         if (src) { // log-spaced 45Hz..13kHz, highs lifted so the right side of the meter earns its keep
           const f0 = 45 * Math.pow(290, i / n), f1 = 45 * Math.pow(290, (i + 1) / n), a = Math.max(1, Math.floor(f0 / src.hz)), z = Math.max(a + 1, Math.ceil(f1 / src.hz)); let m = 0;
@@ -161,7 +171,7 @@
           V.mn[i] += (x - V.mn[i]) * (x < V.mn[i] ? 0.35 : 0.012); V.mx[i] += (x - V.mx[i]) * (x > V.mx[i] ? 0.5 : 0.01);
           const rel = clamp((x - V.mn[i]) / Math.max(0.16, V.mx[i] - V.mn[i]), 0, 1.05), abs = clamp(x / V.agc, 0, 1); v = Math.pow(abs, 1.6) * ((1 - b01 * 0.85) + b01 * 0.85 * Math.pow(rel, 1.15) * 1.25);
         } else v = 0.07 + 0.045 * Math.sin(now * 1.4 + i * 0.33) + 0.02 * Math.sin(now * 0.7 - i * 0.6);
-        v = Math.min(1.05, v); // springs: they shoot up, overshoot a hair, and settle - that is the "bounce"
+        v = Math.min(1.05, v * tall); // springs: they shoot up, overshoot a hair, and settle - that is the "bounce"
         for (let q = 0; q < sub; q++) { V.vel[i] += ((v - V.bars[i]) * st * (v > V.bars[i] ? 2.2 : 0.55) - V.vel[i] * damp) * h1; V.bars[i] += V.vel[i] * h1; if (V.bars[i] < 0 || V.bars[i] > 1.12) { V.bars[i] = clamp(V.bars[i], 0, 1.12); V.vel[i] = 0; } }
         if (V.bars[i] >= V.caps[i]) { V.caps[i] = V.bars[i]; V.capV[i] = -0.25 * b01; } else { V.capV[i] += 1.5 * dt; V.caps[i] = Math.max(V.bars[i], V.caps[i] - Math.max(0, V.capV[i]) * dt); }
       }
@@ -270,16 +280,17 @@
       ctx.restore(); ctx.globalAlpha = 1;
       if (c.vzFloor > 0) { const n = V.bars.length, bw = W / n; ctx.save(); ctx.fillStyle = palGrad(ctx, P, 0, 0, W, 0, c.vzFloor / 100 * 0.45); ctx.beginPath(); for (let i = 0; i < n; i++) { const h = Math.max(3, V.bars[i] * H * 0.24); ctx.rect(bw * (i + 0.15), H - h, bw * 0.7, h); } ctx.fill(); ctx.restore(); }
     }
-    function particles(ctx, W, H, t) {
-      const kind = PT[c.vzPart] ? c.vzPart : 'dots', p = PT[kind], n = Math.min(150, Math.round(c.vzDots)), pal = palOf(c.vzPartPal, ['#ffffff']), S = Math.min(W, H), sp = (c.vzPartSpeed == null ? 100 : c.vzPartSpeed) / 100, sz = (c.vzPartSize || 100) / 100; if (!n) return;
+    function particles(ctx, W, H, t, second) { // second = the extra kind mixed in, at about half the crowd
+      if (!second && PT[c.vzPart2]) particles(ctx, W, H, t, true);
+      const kind = second ? c.vzPart2 : PT[c.vzPart] ? c.vzPart : 'dots', p = PT[kind], n = Math.min(second ? 75 : 150, Math.round(c.vzDots * (0.6 + 0.4 * energy()) * (second ? 0.55 : 1))), pal = palOf(c.vzPartPal, ['#ffffff']), S = Math.min(W, H), sp = (c.vzPartSpeed == null ? 100 : c.vzPartSpeed) / 100, sz = (c.vzPartSize || 100) / 100; if (!n) return;
       ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; if (p.add) ctx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < n; i++) {
-        const d = SEEDS[i], big = d.r * d.r, span = 1.12, y = ((d.y + p.vy * t * sp * (0.012 + 0.02 * d.v + 0.012 * big)) % span + span) % span - 0.06, x = d.x + p.sway * Math.sin(t * sp * (0.5 + d.v) + d.k), col = pal[d.k % pal.length];
+        const d = SEEDS[second ? 149 - i : i], big = d.r * d.r, span = 1.12, y = ((d.y + p.vy * t * sp * (0.012 + 0.02 * d.v + 0.012 * big)) % span + span) % span - 0.06, x = d.x + p.sway * Math.sin(t * sp * (0.5 + d.v) + d.k), col = pal[d.k % pal.length];
         let a = 0.35 + 0.6 * d.a; if (p.flick) a *= clamp(0.5 + 0.6 * Math.sin(t * p.flick * (0.6 + d.v) + d.k), 0.04, 1); a = Math.min(1, a * (0.85 + V.bass * 0.5));
         const s = (p.s[0] + (p.s[1] - p.s[0]) * big) * S / 1080 * sz * (kind === 'rain' || kind === 'dots' ? 1 : 1.5) * (1 + V.beat * 0.18);
         if (kind === 'rain') { ctx.globalAlpha = a * 0.6; ctx.strokeStyle = col; ctx.lineWidth = s; const l = S * (0.03 + 0.05 * d.r); ctx.beginPath(); ctx.moveTo(x * W, y * H); ctx.lineTo(x * W - l * 0.12, y * H + l); ctx.stroke(); continue; }
         ctx.save(); ctx.translate(((x % 1) + 1) % 1 * W, y * H); ctx.globalAlpha = a;
-        if (p.spin) ctx.rotate(d.k + t * sp * p.spin * (d.v - 0.5) * 2); if (p.tilt) ctx.rotate(p.tilt * Math.sin(t * sp * (0.6 + d.v) + d.k)); if (p.flip) ctx.scale(1, 0.25 + 0.75 * Math.abs(Math.cos(t * sp * p.flip * (1 + d.v) * 1.6 + d.k)));
+        if (p.spin) ctx.rotate(d.k + t * sp * p.spin * (d.v - 0.5) * 2); if (p.tilt) ctx.rotate(p.tilt * Math.sin(t * sp * (0.6 + d.v) + d.k)); if (p.flap) { ctx.rotate(p.face * (0.6 + 0.8 * d.v)); ctx.scale(1, 0.42 + 0.58 * Math.abs(Math.sin(t * sp * p.flap * (0.7 + 0.6 * d.v) + d.k))); } if (p.flip) ctx.scale(1, 0.25 + 0.75 * Math.abs(Math.cos(t * sp * p.flip * (1 + d.v) * 1.6 + d.k)));
         ctx.drawImage(sprite(kind, d.k % p.n, col), -s / 2, -s / 2, s, s); ctx.restore();
       }
       ctx.restore();
@@ -372,7 +383,7 @@
       ctx.restore();
     }
     function title(ctx, r, o) {
-      const up = (s) => (c.upper ? String(s || '').toUpperCase() : String(s || '')), mx = r.x + r.w / 2; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = c.text; glow(ctx, c.vzGlow); let s = up(o.title); fit(ctx, s, r.h * 0.46, r.w * 0.92, 700); ctx.fillText(s, mx, r.y + r.h * 0.36);
+      const up = (s) => (c.upper ? String(s || '').toUpperCase() : String(s || '')), mx = r.x + r.w / 2; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = c.text; glow(ctx, c.vzGlow); let s = up(o.title); const keep = c.font; if (c.vzTitleFont) c.font = c.vzTitleFont; fit(ctx, s, r.h * 0.46, r.w * 0.92, 700); ctx.fillText(s, mx, r.y + r.h * 0.36); c.font = keep;
       ctx.fillStyle = mixHex(c.vzAccent, '#ffffff', 0.45); glow(ctx, c.vzGlow * 0.5); s = up(o.artist); fit(ctx, s, r.h * 0.3, r.w * 0.92); ctx.fillText(s, mx, r.y + r.h * 0.76); ctx.restore();
     }
     const fmt = (s) => { s = Math.floor(Math.max(0, s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -407,6 +418,11 @@
 
     // o: { W,H,scale,t (song time),bgT (always-moving clock),cfg,lines,lyrics,total,title,artist,album,albumArt,logo,drawArt(ctx,w,h,tiny),buttons,playing,maxHold,top }
     function draw(ctx, o) {
+      c = o.cfg; const e = energy(), raw = o.bgT == null ? o.t : o.bgT; if (V.en == null) V.en = e; if (V.en !== e) { V.enOff = (V.enOff || 0) + raw * (V.en - e); V.en = e; } // the scenery's clock speeds up and slows down without jumping
+      const bass = V.bass, beat = V.beat, gl = c.vzGlow; V.bass *= e; V.beat *= e; c.vzGlow = gl * (0.7 + 0.3 * e);
+      try { return paint(ctx, Object.assign({}, o, { bgT: raw * e + (V.enOff || 0) })); } finally { V.bass = bass; V.beat = beat; c.vzGlow = gl; }
+    }
+    function paint(ctx, o) {
       c = o.cfg; V.k = o.scale; V.wt = o.weight || (c.bold ? 700 : 400); const W = o.W, H = o.H, bt = o.bgT == null ? o.t : o.bgT; ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       if (o.artOnly) { const s = Math.min(W, H) * 0.94, A = { art: { x: (W - s) / 2, y: (H - s) / 2, w: s, h: s } }; backdrop(ctx, W, H, bt, o, A); particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return A; } // just the scenery; the page lays the cover on top
       const L = layout(W, H, o); backdrop(ctx, W, H, bt, o, L); if (!c.vzPartFront) particles(ctx, W, H, bt); art(ctx, L.art, bt, o); if (L.lyr) { panel(ctx, L.lyr); lyrics(ctx, L.lyr, o.t + (o.offset || 0), o); }
@@ -414,9 +430,9 @@
     }
     return { tick: tick, draw: draw, state: V, cover: cover };
   }
-  // looks file: { house: look, stations: {id: look}, start: {view, lyrics}, artists: {id: look}, albums: {"id|Album": look} }. Album beats artist beats house default.
+  // looks file: { house: look, stations: {id: look}, start: {view, lyrics}, artists: {id: look}, albums: {"id|Album": look}, songs: {id: look} }. Song beats album. Album beats artist beats house default.
   const albumKey = (a, b) => a + '|' + String(b || '').trim();
-  function lookFor(looks, artistId, album, station) { looks = looks || {}; return Object.assign({}, looks.house, station && (looks.stations || {})[station], (looks.artists || {})[artistId], (looks.albums || {})[albumKey(artistId, album)]); }
+  function lookFor(looks, artistId, album, station, songId) { looks = looks || {}; return Object.assign({}, looks.house, station && (looks.stations || {})[station], (looks.artists || {})[artistId], (looks.albums || {})[albumKey(artistId, album)], songId && (looks.songs || {})[songId]); }
   function pickLook(cfg) { const o = {}; LOOK_KEYS.forEach((k) => { if (cfg[k] !== undefined) o[k] = cfg[k]; }); return JSON.parse(JSON.stringify(o)); }
   // crop the empty padding off a logo file so it can be drawn at full size
   function trim(im) {
