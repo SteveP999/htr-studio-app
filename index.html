@@ -209,6 +209,16 @@
           <div class="artist-list" id="artistList"></div>
         </div>
         <div>
+          <div class="card editor hidden" id="placeCard">
+            <h3>Who goes where</h3>
+            <div class="sub">Change as many as you like, then save once. That updates the homepage, Who's Next and HTR Radio together.</div>
+            <div id="placeRows" style="margin-top:12px"></div>
+            <div class="save-bar" style="position:sticky;bottom:0;background:var(--panel);padding:12px 0;margin-bottom:-12px">
+              <button class="btn btn-red" id="placeSave" onclick="window.savePlaces()">Save and publish</button>
+              <button class="btn btn-ghost" onclick="window.closePlaces()">Cancel</button>
+              <span id="placeMsg" style="color:var(--muted);font-size:14px"></span>
+            </div>
+          </div>
           <div class="card editor" id="artistEditor">
             <h3 id="edName">Select an artist</h3>
             <div class="sub" id="edMeta"></div>
@@ -219,10 +229,15 @@
               <input id="edGenre" type="text">
               <label>Sub-label (owner's self-serve fan site, e.g. "stephen-parsons" — leave blank for none)</label>
               <input id="edSubLabelId" type="text" placeholder="e.g. stephen-parsons">
+              <label for="edPlace">Where this artist lives</label>
+              <select id="edPlace" onchange="window.edPlaceChange()"><option value="roster">On the roster (homepage)</option><option value="next">Who's Next</option><option value="quiet">Not listed anywhere</option><option value="retired">Retired</option></select>
+              <div class="sub" id="edPlaceNote" style="margin-top:6px"></div>
+              <div id="edNextRow" class="hidden">
+                <label for="edNextAbout">What fans read on Who's Next (blank = the tagline)</label>
+                <textarea id="edNextAbout" rows="3"></textarea>
+              </div>
               <div class="toggles">
-                <label class="chk"><input type="checkbox" id="edActive"> Active</label>
-                <label class="chk"><input type="checkbox" id="edHome"> Show on label homepage</label>
-                <label class="chk"><input type="checkbox" id="edRadio"> Include on HTR Radio</label>
+                <label class="chk"><input type="checkbox" id="edRadio"> Play on HTR Radio</label>
               </div>
               <div class="save-bar">
                 <button class="btn btn-red" id="saveBtn" onclick="window.saveArtist()">Save changes</button>
@@ -230,7 +245,7 @@
               </div>
               <div class="after-save hidden" id="afterSave">
                 <p>Saved. The change is in the master data — publish it live when ready:</p>
-                <button class="btn btn-blue" onclick="window.publishAfterSave()">Rebuild this artist's site + homepage (LIVE)</button>
+                <button class="btn btn-blue" onclick="window.publishAfterSave()">Rebuild their site, the homepage and HTR Radio (LIVE)</button>
                 <button class="btn btn-ghost" onclick="window.publishSubLabel()">Rebuild sub-label fan site (LIVE)</button>
               </div>
             </div>
@@ -633,8 +648,8 @@
         <label>Tagline</label>
         <input id="naTagline" type="text">
         <div class="toggles">
-          <label class="chk"><input type="checkbox" id="naActive" checked> Active (show on homepage roster)</label>
-          <label class="chk"><input type="checkbox" id="naRadio" checked> Include on HTR Radio</label>
+          <label class="chk">Where they go <select id="naPlace" style="width:auto"><option value="roster">On the roster (homepage)</option><option value="next">Who's Next</option><option value="quiet">Not listed anywhere</option></select></label>
+          <label class="chk"><input type="checkbox" id="naRadio" checked> Play on HTR Radio</label>
         </div>
 
         <label style="margin-top:22px;color:var(--warn)">— Images (PNG) —</label>
@@ -1522,6 +1537,98 @@ window.uiConfirm = function (message) {
     renderRoster();
   }
 
+  // ---------- where an artist lives ----------
+  // One answer per artist. The homepage and radio builds read it the same way (scripts/artist_place.py in htr-studio).
+  const PLACES = { roster: 'On the roster (homepage)', next: "Who's Next", quiet: 'Not listed anywhere', retired: 'Retired' };
+  const PLACE_NOTES = {
+    roster: 'On the homepage, with their own site.',
+    next: "Off the homepage. Fans hear up to three songs and vote on the Who's Next page.",
+    quiet: 'Off the homepage and off Who\u2019s Next. Good for an artist you\u2019re still working on.',
+    retired: 'Off the homepage, Who\u2019s Next, HTR Radio and the visualizer. Nothing gets deleted, and you can bring them back.'
+  };
+  function placeOf(a) {
+    if (a.status === 'retired' || a.active === false) return 'retired';
+    if (a.status === 'next') return 'next';
+    return a.includeOnLabelHome !== false ? 'roster' : 'quiet';
+  }
+  function setPlace(a, p) {
+    if (a.status !== undefined && placeOf(a) === p) return a; // already there: leave the older fields as they are
+    a.status = { roster: 'active', next: 'next', quiet: 'developing', retired: 'retired' }[p];
+    a.active = p !== 'retired';
+    a.includeOnLabelHome = p === 'roster';
+    if (p === 'retired') a.includeOnRadio = false;
+    return a;
+  }
+  window.edPlaceChange = function () {
+    const p = $('edPlace').value;
+    $('edPlaceNote').textContent = PLACE_NOTES[p];
+    $('edNextRow').classList.toggle('hidden', p !== 'next');
+    $('edRadio').disabled = p === 'retired';
+    if (p === 'retired') $('edRadio').checked = false;
+  };
+
+  // everybody on one page, one save
+  window.openPlaces = function () {
+    const box = $('placeRows');
+    box.innerHTML = '';
+    artists.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((a) => {
+      const row = document.createElement('div');
+      row.dataset.id = a.id;
+      row.style.cssText = 'display:grid;grid-template-columns:minmax(110px,1fr) minmax(150px,230px) auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)';
+      const nm = document.createElement('div'); nm.textContent = a.name;
+      const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Where ' + a.name + ' goes');
+      Object.keys(PLACES).forEach((k) => { const o = document.createElement('option'); o.value = k; o.textContent = PLACES[k]; sel.appendChild(o); });
+      sel.value = placeOf(a);
+      const lab = document.createElement('label'); lab.className = 'chk'; lab.style.margin = '0';
+      const r = document.createElement('input'); r.type = 'checkbox'; r.checked = a.includeOnRadio !== false && sel.value !== 'retired'; r.disabled = sel.value === 'retired';
+      lab.append(r, ' Radio');
+      const was = sel.value + r.checked;
+      const mark = () => { row.dataset.changed = sel.value + r.checked !== was ? '1' : ''; nm.style.color = row.dataset.changed ? 'var(--warn)' : ''; const n = box.querySelectorAll('[data-changed="1"]').length; $('placeMsg').textContent = n ? n + ' changed' : ''; };
+      sel.onchange = () => { r.disabled = sel.value === 'retired'; if (r.disabled) r.checked = false; mark(); };
+      r.onchange = mark;
+      row.append(nm, sel, lab);
+      box.appendChild(row);
+    });
+    $('placeMsg').textContent = '';
+    $('artistEditor').classList.add('hidden');
+    $('placeCard').classList.remove('hidden');
+    $('placeCard').scrollIntoView({ block: 'start' });
+  };
+  window.closePlaces = function () { $('placeCard').classList.add('hidden'); $('artistEditor').classList.remove('hidden'); };
+  window.savePlaces = async function () {
+    const want = [...$('placeRows').querySelectorAll('[data-changed="1"]')].map((row) => ({ id: row.dataset.id, place: row.querySelector('select').value, radio: row.querySelector('input').checked }));
+    if (!want.length) return window.closePlaces();
+    const btn = $('placeSave');
+    btn.disabled = true;
+    $('placeMsg').textContent = 'Saving...';
+    try {
+      const f = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/artists.json');
+      const list = JSON.parse(b64decode(f.content));
+      want.forEach((w) => { const a = list.find((x) => x.id === w.id); if (a) { setPlace(a, w.place); a.includeOnRadio = w.radio; } });
+      const out = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/artists.json', {
+        method: 'PUT',
+        body: { message: 'HTR Studio: who goes where (' + want.map((w) => w.id + ' ' + w.place).join(', ').slice(0, 180) + ')', content: b64encode(JSON.stringify(list, null, 2)), sha: f.sha }
+      });
+      artists = list;
+      artistsSha = out.content.sha;
+      rosterDirty = false;
+      renderRoster();
+      window.closePlaces();
+      if (selectedId) selectArtist(selectedId, null);
+    } catch (e) {
+      $('placeMsg').textContent = '';
+      toast('Save failed: ' + e.message, true);
+      btn.disabled = false;
+      return;
+    }
+    btn.disabled = false;
+    try {
+      await dispatch('publish-homepage.yml', { dry_run: 'false' });
+      await dispatch('publish-radio.yml', { dry_run: 'false' });
+      toast('Saved. The homepage, Who\u2019s Next and HTR Radio catch up in a few minutes.');
+    } catch (e) { toast('Saved, but publishing didn\u2019t start: ' + e.message + '. Run Homepage and HTR Radio from the Dashboard.', true); }
+  };
+
   // roster list: artists.json array order = homepage order; drag to reorder
   let rosterDirty = false;
 
@@ -1531,23 +1638,36 @@ window.uiConfirm = function (message) {
     const top = document.createElement('div');
     top.style.cssText = 'display:flex;gap:6px;margin-bottom:6px';
     top.innerHTML = '<button class="btn btn-blue" style="flex:1" onclick="window.showTab(\'newartist\')">+ New artist</button>'
+      + '<button class="btn btn-ghost" style="flex:1" onclick="window.openPlaces()">Who goes where</button>'
       + (rosterDirty ? '<button class="btn btn-red" style="flex:1" onclick="window.saveRosterOrder()">Save order</button>' : '');
     list.appendChild(top);
     const hint = document.createElement('div');
     hint.className = 'sub';
     hint.style.marginBottom = '6px';
-    hint.textContent = 'Drag to reorder — list order = homepage order. ● live · H homepage · R radio';
+    hint.textContent = 'Drag to reorder — list order = homepage order. H homepage · N Who\u2019s Next · R radio';
     list.appendChild(hint);
-    artists.forEach((a, i) => {
+    const rows = [];
+    ['roster', 'next', 'quiet', 'retired'].forEach((p) => {
+      const mine = artists.map((a, i) => [a, i]).filter((x) => placeOf(x[0]) === p);
+      if (mine.length) rows.push(p, ...mine);
+    });
+    let spot = 0;
+    rows.forEach((x) => {
+      if (typeof x === 'string') {
+        const h = document.createElement('div');
+        h.className = 'sub';
+        h.style.cssText = 'margin:12px 0 4px;padding-left:10px;color:var(--warn)';
+        h.textContent = PLACES[x];
+        list.appendChild(h);
+        return;
+      }
+      const a = x[0], i = x[1], p = placeOf(a);
       const btn = document.createElement('button');
       btn.draggable = true;
-      const badges = (a.active === false
-          ? ' <span style="color:#e05252;font-size:11px">●off</span>'
-          : ' <span style="color:#5bbf6a;font-size:11px">●</span>')
-        + (a.includeOnLabelHome !== false ? ' <span style="color:#e0a952;font-size:11px">H</span>' : '')
-        + (a.includeOnRadio !== false ? ' <span style="color:#5aa7e0;font-size:11px">R</span>' : '');
-      btn.innerHTML = (i + 1) + '. ' + a.name + badges;
-      btn.className = a.active === false ? 'inactive' : '';
+      const badges = (p === 'roster' ? ' <span style="color:#e0a952;font-size:11px">H</span>' : p === 'next' ? ' <span style="color:#5bbf6a;font-size:11px">N</span>' : '')
+        + (p !== 'retired' && a.includeOnRadio !== false ? ' <span style="color:#5aa7e0;font-size:11px">R</span>' : '');
+      btn.innerHTML = (p === 'roster' ? (++spot) + '. ' : '') + a.name + badges;
+      btn.className = p === 'retired' ? 'inactive' : '';
       if (a.id === selectedId) btn.classList.add('sel');
       btn.onclick = () => selectArtist(a.id, btn);
       btn.ondragstart = (e) => { e.dataTransfer.setData('text/plain', String(i)); };
@@ -1592,9 +1712,11 @@ window.uiConfirm = function (message) {
     $('edFields').classList.remove('hidden');
     $('edTagline').value = a.tagline || '';
     $('edGenre').value = a.genre || '';
-    $('edActive').checked = a.active !== false;
-    $('edHome').checked = a.includeOnLabelHome !== false;
+    window.closePlaces();
+    $('edPlace').value = placeOf(a);
+    $('edNextAbout').value = a.nextAbout || '';
     $('edRadio').checked = a.includeOnRadio !== false;
+    window.edPlaceChange();
     $('edSubLabelId').value = a.subLabelId || '';
     $('afterSave').classList.add('hidden');
     $('saveMsg').textContent = '';
@@ -2427,9 +2549,9 @@ window.uiConfirm = function (message) {
       if (!a) throw new Error('Artist not found in latest data');
       a.tagline = $('edTagline').value.trim();
       a.genre = $('edGenre').value.trim();
-      a.active = $('edActive').checked;
-      a.includeOnLabelHome = $('edHome').checked;
+      setPlace(a, $('edPlace').value);
       a.includeOnRadio = $('edRadio').checked;
+      if ($('edNextAbout').value.trim()) a.nextAbout = $('edNextAbout').value.trim(); else delete a.nextAbout;
       a.subLabelId = $('edSubLabelId').value.trim();
       if (a.subLabelId && !a.subLabelName) {
         a.subLabelName = a.subLabelId.replace(/-/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); });
@@ -2444,6 +2566,7 @@ window.uiConfirm = function (message) {
       const out = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/artists.json', { method: 'PUT', body: body });
       artistsSha = out.content.sha;
       $('saveMsg').textContent = 'Saved to master data.';
+      renderRoster();
       $('afterSave').classList.remove('hidden');
       toast('Saved ' + a.name);
     } catch (e) {
@@ -2456,10 +2579,11 @@ window.uiConfirm = function (message) {
 
   window.publishAfterSave = async function () {
     if (!selectedId) return;
-    if (!await uiConfirm('Publish LIVE: rebuild ' + selectedId + "'s site and the label homepage?")) return;
+    if (!await uiConfirm('Publish LIVE: rebuild ' + selectedId + "'s site, the label homepage and HTR Radio?")) return;
     try {
       await dispatch('build-artist.yml', { artist_id: selectedId, dry_run: 'false' });
       await dispatch('publish-homepage.yml', { dry_run: 'false' });
+      await dispatch('publish-radio.yml', { dry_run: 'false' });
       toast('Publishing... check Recent runs on the Dashboard.');
       $('afterSave').classList.add('hidden');
       showTab('dashboard');
@@ -4696,7 +4820,7 @@ window.uiConfirm = function (message) {
     const id = slugify(name);
     const repo = OWNER + '/' + id;
     const siteUrl = 'https://' + id + '.hellotexasrecords.com';
-    const active = $('naActive').checked, radio = $('naRadio').checked;
+    const place = $('naPlace').value, radio = $('naRadio').checked;
     const btn = $('naCreateBtn');
     btn.disabled = true;
     $('naLog').textContent = '';
@@ -4731,10 +4855,9 @@ window.uiConfirm = function (message) {
       const af = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/artists.json');
       const list = JSON.parse(b64decode(af.content));
       if (!list.some((a) => a.id === id)) {
-        list.push({
+        list.push(setPlace({
           id: id, name: name, githubRepo: repo, siteUrl: siteUrl, genre: genre, tagline: tagline,
-          status: active ? 'active' : 'developing', active: active,
-          includeOnLabelHome: active, includeOnRadio: radio, latestTitle: '',
+          includeOnRadio: radio, latestTitle: '',
           logo: 'images/logos/' + id + '-logo.png',
           heroImage: 'Roster Photos/' + id + '/' + id + '-roster-photo.png',
           dataFiles: { songs: true, radio: true, latest: true },
@@ -4743,7 +4866,7 @@ window.uiConfirm = function (message) {
             'Roster Photos/' + id + '/' + id + '-roster-photo.png',
             'Roster Photos/' + id + '-roster-photo.png', 'htr-logo.png'
           ]
-        });
+        }, place));
         await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/artists.json', {
           method: 'PUT',
           body: { message: 'HTR Studio: add artist ' + id, content: b64encode(JSON.stringify(list, null, 2)), sha: af.sha }
