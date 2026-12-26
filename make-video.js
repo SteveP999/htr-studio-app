@@ -898,7 +898,7 @@
         <div class="card mv-card" id="mvPlayerCard">
           <h4><span class="n">&#9654;</span>Radio and TV player</h4>
           <span class="mv-lab" style="margin-top:0">What people see first</span>
-          <div class="mv-row"><select id="mvStartView"><option value="viz">Visualizer</option><option value="square">Cover art</option><option value="full">Full screen art</option></select><select id="mvStartLyr"><option value="on">Lyrics on</option><option value="off">Lyrics off</option></select><button class="btn btn-blue mv-sm" id="mvStartSave">Save</button></div>
+          <div class="mv-row"><select id="mvStartView"><option value="viz">Visualizer</option><option value="square">Cover art</option><option value="full">Full screen art</option><option value="mini">Minimized (background music)</option></select><select id="mvStartLyr"><option value="on">Lyrics on</option><option value="off">Lyrics off</option></select><button class="btn btn-blue mv-sm" id="mvStartSave">Save</button></div>
           <div class="mv-dim">For anyone who hasn\u2019t picked their own in the player\u2019s Settings.</div>
           <span class="mv-lab">Full screen pictures</span>
           <div class="mv-dim">16:9 fills a TV or computer, 9:16 fills a phone. Anything without one shows the square cover in the middle.</div>
