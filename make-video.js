@@ -393,7 +393,7 @@
     const b = $('mvLookNow'), s = S.song; if (!b) return; if (!s) { b.textContent = 'Pick a song to start.'; return; }
     const L = AUTO.looks || {}, has = (g, k) => (L[g] || {})[k];
     b.textContent = has('songs', s.id) ? 'This song has its own look.' : has('albums', Z.albumKey(s.artistId, s.album)) ? 'No look of its own yet, so it uses the album\u2019s.' : has('artists', s.artistId) ? 'No look of its own yet, so it uses the one for ' + vzArtistName() + '.' : 'Nothing saved for this song or ' + vzArtistName() + ' yet, so it gets the house look.';
-    $('mvLookOpen').href = 'https://hellotexasrecords.com/visualizer/?artist=' + encodeURIComponent(s.siteArtistId || s.artistId) + '&song=' + encodeURIComponent(s.id);
+    $('mvLookOpen').href = 'https://hellotexasrecords.com/radio/?artist=' + encodeURIComponent(s.siteArtistId || s.artistId) + '&song=' + encodeURIComponent(s.id);
   }
   // ---- Radio and TV player card: what people see first, saved looks, full screen pictures ----
   const ARTS = '/repos/SteveP999/htr-radio/contents/visualizer-art.json'; let artFile = null, stationsIn = false;
@@ -892,7 +892,7 @@
           <div class="mv-row"><select id="mvLookStation"><option value="">Pick a radio station&hellip;</option></select><button class="btn btn-ghost mv-sm" id="mvLookStationGo">That station</button><button class="btn btn-ghost mv-sm" id="mvLookHouse">Everything else</button></div>
           <div class="mv-dim">\u201cEverything else\u201d is the house look. A station look beats it, an artist look beats that, then an album look, and a song\u2019s own look beats them all. Listeners can still change their own copy.</div>
           <div class="mv-row"><select id="mvLookClear"><option value="">Remove a saved look&hellip;</option></select></div>
-          <div class="mv-dim">New songs open with it already on, and the radio player uses it too. <a href="https://hellotexasrecords.com/visualizer/" target="_blank" rel="noopener">Open the radio preview</a></div>
+          <div class="mv-dim">New songs open with it already on, and the radio player uses it too. <a href="https://hellotexasrecords.com/radio/" target="_blank" rel="noopener">Open the radio preview</a></div>
           </div>
         </div>
         <div class="card mv-card" id="mvPlayerCard">
