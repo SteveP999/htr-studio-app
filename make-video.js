@@ -26,7 +26,7 @@
   const SIZES = { '16': [1920, 1080], '9': [1080, 1920] };
   const PREVIEW_SCALE = 0.5;
   const MEDIA = /\.(mp3|wav|m4a|mp4|mov|webm|m4v|png|jpe?g|webp)$/i;
-  const OUTPUT = /-(16x9|9x16)(-test)?\.(mp4|webm)$/i; // our own renders - never offered as backgrounds
+  const OUTPUT = /-(16x9|9x16)(-test)?(-v\d+)?(-web)?\.(mp4|webm)$/i; // our own renders - never offered as backgrounds
   const AUDIO_EXT = /\.(mp3|wav|m4a)$/i;
   const DEF = {
     anim: 'word:pop', font: 'Bebas Neue', text: '#ffffff', hi: '#e6bd52', out: '#101010', size: 5.5, stressSize: 1.5, ow: 6,
@@ -1872,7 +1872,7 @@
       }
       return r;
     });
-    S.rec = { list: list, lyrics: S.lyricsOn, ext: ext, mime: mime, limit: limit || 0, hidden: false, t0: null,
+    S.rec = { list: list, viz: !!S.cfg.viz, lyrics: S.lyricsOn, ext: ext, mime: mime, limit: limit || 0, hidden: false, t0: null,
       from: from, names: O.names || null, sub: O.sub || '', label: O.label || '', fade: !!O.fade };
     S.rec.hold = isFullRender ? holdLen() : 0; S.preOff = null;
     S.rec.intro = introH;
@@ -1916,7 +1916,8 @@
     for (const r of R.list) {
       let blob = await withDuration(new Blob(r.chunks, { type: R.mime.split(';')[0] }), R.recorded);
       blob = await remuxMp4(blob);
-      const name = R.names ? R.names[r.fmt] + '.' + R.ext : S.song.id + (R.lyrics ? '-lyric' : '') + '-' + (r.fmt === '16' ? '16x9' : '9x16') + (R.limit ? '-test' : '') + '.' + R.ext;
+      let name = R.names ? R.names[r.fmt] + '.' + R.ext : S.song.id + (R.viz ? '-visualizer' + (R.lyrics ? '' : '-nolyrics') : R.lyrics ? '-lyric' : '') + '-' + (r.fmt === '16' ? '16x9' : '9x16') + (R.limit ? '-test' : '') + '.' + R.ext;
+      if (!R.names && !R.limit) name = await freeName(name); // a finished video never lands on top of an older one
       msgs.push(await saveBlob(blob, name, R.sub) + ' <span class="mv-dim">(' + (blob.size / 1048576).toFixed(R.names ? 1 : 0) + ' MB)</span>');
       if (r.web && r.web.chunks.length) {
         let wb = await withDuration(new Blob(r.web.chunks, { type: R.mime.split(';')[0] }), R.recorded);
@@ -1999,6 +2000,14 @@
       try { ff.FS('unlink', 'in.mp4'); ff.FS('unlink', 'out.mp4'); } catch (e) { }
       return new Blob([data.buffer], { type: 'video/mp4' });
     } catch (e) { console.warn('mp4 remux skipped, keeping original file', e); return blob; }
+  }
+  async function freeName(name) { // downloads get their own (1), (2) from the browser; the song folder needs this
+    if (!S.dir) return name;
+    for (let n = 1; n < 100; n++) {
+      const t = n < 2 ? name : name.replace(/(\.[a-z0-9]+)$/i, '-v' + n + '$1');
+      try { await S.dir.getFileHandle(t); } catch (e) { if (e.name === 'NotFoundError') return t; return name; }
+    }
+    return name;
   }
   async function saveBlob(blob, name, sub) {
     if (S.dir) {
@@ -2387,7 +2396,7 @@
     for (let i = 0; i < list.length; i++) {
       if (H.queue.cancel) break;
       const h = list[i], d = HK[h.type], names = {};
-      fmts.forEach((f) => { names[f] = S.song.id + '-hook-' + h.type + '-' + h.n + '-' + (f === '16' ? '16x9' : '9x16'); });
+      fmts.forEach((f) => { names[f] = S.song.id + (S.cfg.viz ? '-visualizer' : '') + '-hook-' + h.type + '-' + h.n + '-' + (f === '16' ? '16x9' : '9x16'); });
       const res = await makeVideo(h.len, { from: h.start, fmts: fmts, names: names, sub: 'Hooks', fade: $('hkFade').checked, label: 'Hook ' + (i + 1) + ' of ' + list.length + ' · ' + d.name + ' ' + h.n, quiet: true });
       if (!res || res.cancel) break;
       h.done = { start: h.start, len: h.len }; S.dirty = true; H.queue.made++;
