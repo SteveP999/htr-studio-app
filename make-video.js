@@ -115,8 +115,8 @@
   // ---- when each word is really sung (data/lyrics/<song>-words.json, from the aligner), matched to the lines by the words
   // themselves, so splitting, merging, nudging or fixing a line keeps its real word times.
   const wkey = (w) => String(w || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
-  function flatWords(js) { const f = []; ((js && js.lines) || []).forEach((L) => (L.words || []).forEach((w) => { const k = wkey(w[0]); if (k) f.push({ k: k, t: +w[1], e: +w[2] }); })); return f.length ? f : null; }
-  function wordTimes(toks, t, flat) { // -> [{t,e}] for each word, or null when this line isn't in the aligner's list
+  function flatWords(js) { const f = []; ((js && js.lines) || []).forEach((L) => (L.words || []).forEach((w) => { const k = wkey(w[0]); if (k) f.push({ k: k, t: +w[1], e: +w[2], w: w, L: L }); })); return f.length ? f : null; }
+  function wordRun(toks, t, flat) { // the stretch of timed words that is this line, or null
     const ks = toks.map(wkey), n = ks.length; if (!flat || !n) return null;
     let best = null;
     for (let i = 0; i + n <= flat.length; i++) {
@@ -125,8 +125,10 @@
       if (hit < Math.max(1, Math.ceil(n * 0.7))) continue;
       const sc = away + (n - hit) * 1.5; if (!best || sc < best.sc) best = { sc: sc, i: i };
     }
-    if (!best) return null;
-    const run = flat.slice(best.i, best.i + n), off = t - run[0].t, sh = Math.abs(off) > 0.6 ? off : 0; // a big move is a re-time: the words come along
+    return best ? flat.slice(best.i, best.i + n) : null;
+  }
+  function wordTimes(toks, t, flat) { // -> [{t,e}] for each word, or null when this line isn't in the aligner's list
+    const run = wordRun(toks, t, flat); if (!run) return null; const off = t - run[0].t, sh = Math.abs(off) > 0.6 ? off : 0; // a big move is a re-time: the words come along
     return run.map((w, j) => ({ t: j ? Math.max(t, w.t + sh) : t, e: Math.max(t, w.e + sh) }));
   }
   function deriveLines(ev, flat) {
@@ -748,7 +750,7 @@
   function stopClock() { if (clock) { clock.terminate(); clock = null; } }
   function tick() { requestAnimationFrame(tick); if (!clock) frame(); }
   function frame() {
-    if (!built) return; if (S.sqShown !== AUTO.cover) { S.sqShown = AUTO.cover; renderBasics(); }
+    if (!built) return; if (S.sqShown !== AUTO.cover) { S.sqShown = AUTO.cover; renderBasics(); } wordsTick();
     { const need = !!(S.song && (S.dirty || S.tsDirty)), b = $('mvSave'); if (b && S.needShown !== need) { S.needShown = need; b.classList.toggle('need', need); b.textContent = need ? '\u25cf Save video' : 'Save video'; } }
     const visible = !$('view-mkvideo').classList.contains('hidden');
     if (!visible && !S.rec) { if (!audio.paused) audio.pause(); return; }
@@ -988,6 +990,10 @@
   .mv-slot.has .mv-spic{border-style:solid} .mv-slot:hover .mv-spic{border-color:var(--warn)} .mv-spic img{width:100%;height:100%;object-fit:cover}
   .mv-slot.s1 .mv-spic{width:112px} .mv-slot.s16 .mv-spic{width:199px} .mv-slot.s9 .mv-spic{width:63px} .mv-slot.s9{width:104px}
   .mv-spic .mv-ib{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.65);border-radius:6px;font-size:11px;padding:2px 6px}
+  .mv-ib[data-evw]{font-size:11.5px;border:1px solid var(--line);border-radius:6px;padding:3px 7px} .mv-ib[data-evw].on{color:var(--warn);border-color:var(--warn)}
+  .mv-wp{padding:8px 12px 10px;background:#0b0907;border-bottom:1px solid var(--line)} .mv-wbar{position:relative;height:58px;background:var(--panel2);border-radius:8px;overflow:hidden;user-select:none}
+  .mv-wd{position:absolute;top:4px;height:23px;line-height:21px;padding:0 7px;border-left:3px solid var(--warn);background:#3a2d1c;border-radius:0 6px 6px 0;font-size:13px;white-space:nowrap;cursor:ew-resize;touch-action:none} .mv-wd.lo{top:31px} .mv-wd.ok{border-color:var(--ok);background:#1f3320} .mv-wd.drag{z-index:3;background:var(--red)}
+  .mv-wph{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
   .mv-tip{margin:6px 2px 0} .mv-tip summary{cursor:pointer}
   .mv-sec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--warn);background:var(--panel2);padding:3px 10px}
   .mv-tabs{align-items:center} .mv-tabs .mv-savebtn{border-radius:8px;margin:0 0 5px;border:0;background:var(--panel2);color:var(--muted);padding:7px 14px !important} .mv-tabs .mv-savebtn.need{background:var(--red);color:#fff}
@@ -1365,16 +1371,17 @@
         + '<input class="mv-lx" data-evx="' + e.id + '" value="' + esc(e.text) + '" title="' + (e.marker ? 'Section / [gap] marker \u2014 the lyric before it clears here' : 'Lyric text \u2014 fix spelling or missing words, press Enter') + '">'
         + (own ? '<span class="mv-tag" title="This line has its own size/position">own look</span><button class="mv-ib" data-reset="' + i + '" title="Reset this line to the all-lines look">&#8634;</button>' : '')
         + (e.marker ? '' : '<button class="mv-ib" data-evclr="' + e.id + '" title="Clear the screen after this line (adds a [gap]; if the song is playing inside this line, it lands at the playhead)">&#8676;&#8677;</button>'
+          + '<button class="mv-ib' + (S.wOpen === e.id ? ' on' : '') + '" data-evw="' + e.id + '" title="Move single words: drag them, tap them in, or take out a pause">words</button>'
           + '<button class="mv-ib" data-evsplit="' + e.id + '" title="Split into two lines. Click in the words where you want the cut first (or press Shift+Enter there); otherwise it cuts at the comma">&#9986;</button>'
           + '<button class="mv-ib" data-evmerge="' + e.id + '" title="Merge the next line into this one (it becomes a second row of this caption)">&#8681;</button>')
-        + '<button class="mv-ib" data-evdel="' + e.id + '" title="Delete this line">&#10005;</button></div>';
+        + '<button class="mv-ib" data-evdel="' + e.id + '" title="Delete this line">&#10005;</button></div>' + (L && S.wOpen === e.id && L.words.some((w) => !w.br) ? wordsPanel(L) : '');
     }).join('');
     box.scrollTop = keep;
     S._marked = null;
   }
   // ---------- lyric edits (saved back to data/lyrics/<song>-timestamps.txt) ----------
   function evById(id) { return S.ev.find((e) => e.id === +id); }
-  function tsPush() { S.tsHist.push(JSON.stringify({ ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle })); if (S.tsHist.length > 100) S.tsHist.shift(); }
+  function tsPush() { S.tsHist.push(JSON.stringify({ ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle, wj: S.wjs })); if (S.tsHist.length > 100) S.tsHist.shift(); }
   function tsCommit() {
     // carry per-line looks (position / size / stressed words / style overrides) over to the edited line's new key
     const oldK = {}; S.lines.forEach((L) => { oldK[L.evId] = L; });
@@ -1396,6 +1403,7 @@
     if (!S.tsHist.length) return toast('Nothing to undo', true);
     const h = JSON.parse(S.tsHist.pop());
     S.ev = h.ev; S.cfg.linePos = h.lp; S.cfg.lineSize = h.ls; S.cfg.stress = h.st; S.cfg.lineStyle = h.lst || {};
+    if ('wj' in h) { if (JSON.stringify(h.wj) !== JSON.stringify(S.wjs)) S.wDirty = true; S.wjs = h.wj; S.flat = h.wj ? flatWords(h.wj) : null; }
     S.lines = deriveLines(S.ev); S.tsDirty = true; renderLines(); syncControls();
   }
   const now10 = () => Math.round(((audio.currentTime || 0) + S.cfg.offset) * 10) / 10;
@@ -1445,9 +1453,71 @@
     try {
       const words = mine || (await B().lyricsOf(song)); if (!words) { say(''); return toast('No lyrics saved for this song yet. Paste them in Lyrics / Timestamps first.', true); }
       await B().alignSong(song, words, say); if (S.song !== song) return toast(song.title + ' is timed');
-      const before = S.ev.length ? { ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle } : null;
+      const before = S.ev.length ? { ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle, wj: S.wjs } : null;
       await loadTimestamps(); if (before) S.tsHist.push(JSON.stringify(before)); S.statusBits[0] = [true, S.lines.length + ' lyric lines, every word timed']; showStatus(); if (!S.sheet && B().lyricsOf) S.sheet = await B().lyricsOf(song); renderLines(); renderBg(); syncControls(); say(S.skipped.length ? 'On the lyric sheet but not sung in this recording, so left out (' + S.skipped.length + '): ' + S.skipped.join(' / ') : ''); toast('Every word is timed. Press play and see.');
     } catch (e) { say(''); toast('Timing didn\u2019t work: ' + e.message, true); } finally { btn.disabled = false; }
+  }
+  // ---------- moving single words: a strip under the line with every word on it ----------
+  const wordsOf = (L) => L.words.filter((w) => !w.br), lineOf = (id) => S.lines.find((L) => L.evId === +id), sameKey = (tx) => tx.split(/\s+/).map(wkey).filter(Boolean).join(' ');
+  function wordsPut(e, ats) { // write new start times for one line's words (no undo step or redraw here)
+    const toks = e.text.split(/\s+/).filter((w) => w && w !== '/' && w !== '|'); if (toks.length !== ats.length) return;
+    let run = wordRun(toks, e.t, S.flat);
+    if (!run) { // timed by hand, so there was no word list for it yet
+      S.wjs = S.wjs || { v: 1, lines: [] }; S.wjs.lines.push({ text: e.text, score: 1, words: toks.map((w) => [w, 0, 0]) }); S.flat = flatWords(S.wjs);
+      run = S.flat.slice(-toks.filter(wkey).length); if (run.length !== toks.length) return;
+    }
+    const r2 = (x) => Math.round(x * 100) / 100, tail = Math.max(0.3, Math.min(3, run[run.length - 1].e - run[run.length - 1].t));
+    e.t = Math.max(0, Math.round(ats[0] * 10) / 10);
+    run.forEach((f, i) => { const a = i ? Math.max(ats[i], e.t + i * 0.01) : e.t; f.t = f.w[1] = r2(a); f.e = f.w[2] = r2(i + 1 < ats.length ? Math.max(a + 0.05, ats[i + 1] - 0.02) : a + tail); f.L.score = 1; });
+    S.wDirty = true;
+  }
+  function wordsSet(id, ats) { const e = evById(id); if (!e) return; tsPush(); wordsPut(e, ats); S.sel = e.id; tsCommit(); }
+  function wordsSmooth(id) { // take the holes out: any wait much longer than this line's usual pace becomes the usual pace
+    const L = lineOf(id); if (!L) return; const a = wordsOf(L).map((w) => w.at), g = a.slice(1).map((x, i) => x - a[i]).sort((x, y) => x - y); if (!g.length) return;
+    const pace = clamp(g[Math.floor((g.length - 1) / 2)], 0.18, 0.6), out = [a[0]]; for (let i = 1; i < a.length; i++) { const d = a[i] - a[i - 1]; out.push(out[i - 1] + (d > pace * 1.6 || d < 0.08 ? pace : d)); } wordsSet(id, out);
+  }
+  function wordsCopy(id) { // same words sung again elsewhere: give them this line's rhythm, each from its own start
+    const L = lineOf(id), k = sameKey(L.text), a = wordsOf(L).map((w) => w.at - L.start), twins = S.lines.filter((x) => x !== L && sameKey(x.text) === k && wordsOf(x).length === a.length).map((x) => x.evId); if (!twins.length) return;
+    tsPush(); twins.concat(L.evId).forEach((t) => { const e = evById(t); wordsPut(e, a.map((x) => e.t + x)); }); tsCommit(); toast('Same rhythm on ' + twins.length + ' more line' + (twins.length > 1 ? 's' : ''));
+  }
+  function wordsRange(L) { const w = wordsOf(L), z = w[w.length - 1].at; return [L.start - 0.4, Math.max(z + 0.6, Math.min(L.end, L.start + Math.max(4, (z - L.start) * 1.4 + 1)))]; }
+  function wordsPanel(L) {
+    const w = wordsOf(L), [a, z] = wordsRange(L), k = sameKey(L.text), twins = S.lines.filter((x) => x !== L && sameKey(x.text) === k).length, tap = S.tap && S.tap.id === L.evId ? S.tap : null;
+    return '<div class="mv-wp" data-wp="' + L.evId + '"><div class="mv-wbar">' + w.map((x, i) => '<span class="mv-wd' + (i % 2 ? ' lo' : '') + (tap && i < tap.at.length ? ' ok' : '') + '" data-wi="' + i + '" style="left:' + ((x.at - a) / (z - a) * 100).toFixed(2) + '%">' + esc(x.w) + '</span>').join('') + '<i class="mv-wph"></i></div><div class="mv-row" style="flex-wrap:wrap;margin:6px 0 0">'
+      + (tap ? '<button class="btn btn-red mv-sm" data-wa="hit">Tap: <b>' + esc((w[tap.at.length] || { w: '' }).w) + '</b></button><button class="btn btn-ghost mv-sm" data-wa="stop">Cancel</button><span class="mv-dim">Hit the space bar as each word is sung.</span>'
+        : '<button class="btn btn-ghost mv-sm" data-wa="play">&#9654; Hear it</button><button class="btn btn-blue mv-sm" data-wa="tap">Tap the words</button><button class="btn btn-ghost mv-sm" data-wa="smooth" title="Closes up any long waits between words">Take out the pauses</button>'
+          + (twins ? '<button class="btn btn-ghost mv-sm" data-wa="copy" title="Every other line with these same words gets this rhythm, from its own start time">Use on the other ' + twins + ' like it</button>' : '') + '<span class="mv-dim">Drag a word to move it.</span>') + '</div></div>';
+  }
+  function playLine(L, lead) { ensureGraph(); S.previewT = null; H.play = null; audio.currentTime = Math.max(0, L.start - S.cfg.offset - lead); S.stopAt = Math.min(wordsRange(L)[1] - S.cfg.offset + 0.4, S.total || 1e9); audio.play().catch((e) => toast('Audio: ' + e.message, true)); }
+  function wordTapStop() { S.tap = null; }
+  function wordTap() {
+    const T = S.tap, L = T && lineOf(T.id); if (!L) return wordTapStop(); T.at.push((audio.currentTime || 0) + S.cfg.offset);
+    if (T.at.length >= wordsOf(L).length) { S.tap = null; S.stopAt = audio.currentTime + 1; wordsSet(L.evId, T.at); } else renderLines();
+  }
+  function wireWords() {
+    const box = $('mvLines');
+    box.addEventListener('click', (e) => {
+      const o = e.target.closest('[data-evw]'); if (o) { e.stopImmediatePropagation(); const id = +o.dataset.evw; wordTapStop(); S.wOpen = S.wOpen === id ? null : id; renderLines(); const pn = box.querySelector('.mv-wp'); if (pn) { const row = pn.previousElementSibling, y = row.offsetTop; if (y < box.scrollTop || pn.offsetTop + pn.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = y - 4; } return; }
+      const pn = e.target.closest('[data-wp]'); if (!pn) return; e.stopImmediatePropagation(); const b = e.target.closest('[data-wa]'), id = +pn.dataset.wp, L = lineOf(id); if (!b || !L) return; b.blur();
+      const a = b.dataset.wa; if (a === 'play') playLine(L, 0.8); else if (a === 'smooth') wordsSmooth(id); else if (a === 'copy') wordsCopy(id); else if (a === 'hit') wordTap(); else if (a === 'stop') { wordTapStop(); audio.pause(); renderLines(); }
+      else if (a === 'tap') { S.tap = { id: id, at: [] }; playLine(L, 2); S.stopAt = null; renderLines(); }
+    }, true);
+    box.addEventListener('pointerdown', (e) => {
+      const d = e.target.closest('[data-wi]'); if (!d || S.tap) return; e.preventDefault(); e.stopPropagation(); const pn = d.closest('[data-wp]'), id = +pn.dataset.wp, L = lineOf(id), i = +d.dataset.wi, bar = d.parentElement.getBoundingClientRect(), [a, z] = wordsRange(L), at = wordsOf(L).map((w) => w.at), x0 = e.clientX, t0 = at[i]; let moved = false;
+      d.setPointerCapture(e.pointerId); d.classList.add('drag');
+      d.onpointermove = (m) => { if (Math.abs(m.clientX - x0) > 2) moved = true; at[i] = clamp(t0 + (m.clientX - x0) / bar.width * (z - a), i ? at[i - 1] + 0.05 : Math.max(0, a), i + 1 < at.length ? at[i + 1] - 0.05 : z); d.style.left = ((at[i] - a) / (z - a) * 100) + '%'; };
+      d.onpointerup = d.onpointercancel = () => { d.onpointermove = null; d.classList.remove('drag'); if (moved) wordsSet(id, at); };
+    });
+    window.addEventListener('keydown', (e) => {
+      if (!S.tap || $('view-mkvideo').classList.contains('hidden')) return;
+      if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) wordTap(); }
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); wordTapStop(); audio.pause(); renderLines(); }
+    }, true);
+  }
+  function wordsTick() { // playhead on the strip, and stop after "Hear it"
+    if (S.stopAt && !audio.paused) { if (audio.currentTime > S.stopAt + 1.5) S.stopAt = null; else if (audio.currentTime >= S.stopAt) { S.stopAt = null; audio.pause(); } }
+    if (S.tap && !lineOf(S.tap.id)) wordTapStop();
+    const ph = S.wOpen && document.querySelector('#mvLines .mv-wph'), L = ph && lineOf(S.wOpen); if (!L) return; const [a, z] = wordsRange(L), p = ((audio.currentTime || 0) + S.cfg.offset - a) / (z - a); ph.style.left = clamp(p, 0, 1) * 100 + '%'; ph.style.opacity = p >= 0 && p <= 1 ? 1 : 0;
   }
   // end this caption early: add a [gap] after it (at the playhead if it's inside the line, else ~80% through)
   function evClearAfter(id) {
@@ -1487,6 +1557,7 @@
     if (!S.song || !S.tsDirty) return true;
     try {
       await B().commitFile('data/lyrics/' + S.song.id + '-timestamps.txt', tsSerialize(), 'Timestamps (edited in Make Video): ' + S.song.id);
+      if (S.wDirty && S.wjs) { await B().commitFile('data/lyrics/' + S.song.id + '-words.json', JSON.stringify(S.wjs), 'Word timing (edited in Make Video): ' + S.song.id); S.wDirty = false; }
       S.tsDirty = false; renderLines(); if (!quiet) toast('Lyric changes saved');
       S.statusBits[0] = [true, S.lines.length + ' lyric lines']; showStatus();
       return true;
@@ -1640,8 +1711,8 @@
   }
   async function loadTimestamps() {
     const b = B();
-    S.tsDirty = false; S.tsHist = []; S.sel = null; S.flat = null; $('mvTimeMsg').textContent = '';
-    S.skipped = []; try { const js = JSON.parse(b.b64decode((await b.gh(P('data/lyrics/' + S.song.id + '-words.json?ref=main'))).content)); S.flat = flatWords(js); S.skipped = js.skipped || []; } catch (e) { /* timed by hand: words get spread across the line */ }
+    S.tsDirty = false; S.tsHist = []; S.sel = null; S.flat = null; S.wjs = null; S.wDirty = false; S.wOpen = null; wordTapStop(); $('mvTimeMsg').textContent = '';
+    S.skipped = []; try { const js = JSON.parse(b.b64decode((await b.gh(P('data/lyrics/' + S.song.id + '-words.json?ref=main'))).content)); S.wjs = js; S.flat = flatWords(js); S.skipped = js.skipped || []; } catch (e) { /* timed by hand: words get spread across the line */ }
     try { const f = await b.gh(P('data/lyrics/' + S.song.id + '-timestamps.txt?ref=main')); S.ev = parseEvents(b.b64decode(f.content)); S.lines = deriveLines(S.ev); return true; }
     catch (e) { S.ev = []; S.lines = []; return false; }
   }
@@ -2544,7 +2615,7 @@
     $('mvCv').onchange = function () { S.cfg.cv = this.checked; S.dirty = true; if (this.checked) folderFill(); syncControls(); renderBg(); };
     $('mvCvLogo').onchange = function () { S.cfg.cvLogo = this.checked; S.dirty = true; syncControls(); };
     $('mvLogoClear').onclick = () => { S.logo[S.fmt] = null; S.dirty = true; renderLogo(); };
-    wireBasics();
+    wireBasics(); wireWords();
     $('mvSave').onclick = () => saveSetup();
     $('mvSaved').onchange = function () { const s = S.songs.find((x) => x.id === this.value); this.value = ''; if (!s || S.rec) return; $('mvArtist').value = s.artistId; fillSongs(); $('mvSong').value = s.id; pickSong(s.id); };
     wireGrip();
@@ -2657,5 +2728,5 @@
     fillArtists(); if (!looks) loadSaved();
   }
 
-  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections };
+  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio };
 })();
