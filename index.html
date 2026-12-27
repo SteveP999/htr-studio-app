@@ -4041,6 +4041,9 @@ window.uiConfirm = function (message) {
         const b64 = await fileToBase64($('lyrFile').files[0]);
         await putFile(OWNER + '/' + REPO, mp3, b64, 'Lyric upload: ' + songId);
       }
+      if (mode === 'catalog' && /\[(?:[^\]]*\b)?(verse|chorus|bridge)\b/i.test(lyrics)) { // keep the sheet: its [Chorus] tags place backgrounds in Make Video
+        try { if ((await lyricsOf(lyrSongs.find((s) => s.id === songId))) !== lyrics) await lyrCommitFile('data/lyrics/' + songId + '-sheet.txt', lyrics + '\n', 'Lyric sheet: ' + songId); } catch (e) { /* the timing matters more */ }
+      }
       await alignSong({ id: songId, mp3: mp3 }, lyrics, say);
       const f = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/lyrics/' + songId + '-timestamps.txt?ref=main');
       say('');
@@ -6337,7 +6340,7 @@ window.uiConfirm = function (message) {
 </script>
 
 <script src="visualizer.js?v=20261227-screens"></script>
-<script src="make-video.js?v=20261227-story2"></script>
+<script src="make-video.js?v=20261227-save"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20260927-auto"></script>

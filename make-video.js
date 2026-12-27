@@ -25,7 +25,7 @@
   }
   const SIZES = { '16': [1920, 1080], '9': [1080, 1920] };
   const PREVIEW_SCALE = 0.5;
-  const MEDIA = /\.(mp3|wav|m4a|mp4|mov|webm|m4v|png|jpe?g)$/i;
+  const MEDIA = /\.(mp3|wav|m4a|mp4|mov|webm|m4v|png|jpe?g|webp)$/i;
   const OUTPUT = /-(16x9|9x16)(-test)?\.(mp4|webm)$/i; // our own renders - never offered as backgrounds
   const AUDIO_EXT = /\.(mp3|wav|m4a)$/i;
   const DEF = {
@@ -91,7 +91,7 @@
 
   // ---------- state ----------
   const S = {
-    songs: null, song: null, lines: [], total: 0, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null,
+    songs: null, song: null, lines: [], total: 0, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', preOff: null, sq: null,
     fmt: '16', move: 'all', pick: -1, shown: -1, dir: null, dirFiles: [], lyricsOn: true, out: '16', rec: null, dirty: false,
     hits: [], block: null, drag: null, seeking: false, audioName: '', ev: [], sel: null, tsDirty: false, tsHist: [], hooks: []
   };
@@ -183,12 +183,108 @@
     }
   }
   function itemFrom(x) {
-    const it = { name: x.name || nameOf(x.src || ''), src: x.src || null, kind: x.kind || kindOf(x.name || nameOf(x.src || '')), start: x.start == null ? null : +x.start, trimIn: x.trimIn ? +x.trimIn : 0, url: x.src ? dbx(x.src) : null };
+    const it = { name: x.name || nameOf(x.src || ''), src: x.src || null, kind: x.kind || kindOf(x.name || nameOf(x.src || '')), start: x.start == null ? null : +x.start, trimIn: x.trimIn ? +x.trimIn : 0, url: x.src ? dbx(x.src) : null, sec: x.sec || null, orig: x.orig || null, file: x.file || null };
+    if (!it.src && it.file) fetchKept(it);
     mount(it); return it;
   }
-  function allItems() { return [].concat(S.bg['16'], S.bg['9'], [S.cover['16'], S.cover['9'], S.end['16'], S.end['9'], S.logo['16'], S.logo['9']].filter(Boolean)); }
-  // manual start times are pins; blanks spread evenly between them (same rule the old FFmpeg renderer used)
+  // Files picked from this computer are kept with the saved video (branch "video-files", named by their own fingerprint, so
+  // the same picture is only ever stored once). That's what lets a video be reopened months later, on any computer.
+  const KEEP = 'video-files', KEEP_MAX = 40 * 1048576;
+  const MIME = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
+  const extOf = (n) => (String(n).match(/\.([a-z0-9]+)$/i) || ['', 'jpg'])[1].toLowerCase();
+  async function fetchKept(it) {
+    it.getting = true;
+    try {
+      const f = await B().gh(P('git/blobs/' + it.file.sha).replace('/contents/', '/')); if (it.url) return;
+      const blob = await (await fetch('data:' + (MIME[extOf(it.name)] || 'image/jpeg') + ';base64,' + f.content.replace(/\s/g, ''))).blob(); if (it.url) return;
+      it.url = URL.createObjectURL(blob); mount(it);
+    } catch (e) { /* shows as "re-pick" */ } finally { it.getting = false; renderBg(); renderEnd(); renderLogo(); storyNote(); }
+  }
+  async function keepFile(it) { // -> true when it's stored
+    if (it.src || it.file || !it.url) return true;
+    const blob = await (await fetch(it.url)).blob(); if (blob.size > KEEP_MAX) return false;
+    const head = new TextEncoder().encode('blob ' + blob.size + '\0'), all = new Uint8Array(head.length + blob.size); all.set(head); all.set(new Uint8Array(await blob.arrayBuffer()), head.length);
+    const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all))).map((x) => x.toString(16).padStart(2, '0')).join('');
+    const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(new Error('could not read ' + it.name)); fr.readAsDataURL(blob); });
+    for (let k = 0; ; k++) {
+      try { await B().gh(P('files/' + sha + '.' + extOf(it.name)), { method: 'PUT', body: { message: 'Video file: ' + it.name, content: b64, branch: KEEP } }); break; }
+      catch (e) { if (/sha/i.test(e.message) && /supplied|match/i.test(e.message)) break; if (k >= 2) throw e; await wait(1500 * (k + 1)); } // "sha wasn't supplied" = already stored
+    }
+    it.file = { sha: sha, size: blob.size }; return true;
+  }
+  const pickNote = (it) => (it.getting ? ' <span class="mv-dim">(loading\u2026)</span>' : ' <span class="mv-warn">(re-pick)</span>');
+
+  // ---------- song sections, straight from the [Verse] / [Chorus] tags on the lyric sheet ----------
+  // The tags have no times, so the sheet's words are lined up with the timed words and each section starts where its first word is sung.
+  const SEC_WORD = /\b(pre[\s-]?chorus|post[\s-]?chorus|chorus|verse|bridge|intro|outro|hook|refrain|solo|instrumental|interlude|breakdown|break|drop|coda|ending|vamp)\b/i;
+  function sheetSections(sheet, lines) {
+    const A = [], secs = [];
+    String(sheet || '').split(/\r?\n/).forEach((ln) => {
+      const m = ln.match(/^\s*\[([^\]]+)\]/);
+      if (m) { const nm = m[1].split(/[:|,(\u2013\u2014]|\s-\s/)[0].trim(); if (SEC_WORD.test(nm) && nm.length < 32) secs.push({ name: nm, a: A.length }); }
+      ln.replace(/\[[^\]]*\]/g, ' ').split(/\s+/).forEach((w) => { const k = wkey(w); if (k) A.push(k); });
+    });
+    if (!secs.length || !lines.length) return [];
+    const E = []; lines.forEach((L) => L.words.forEach((w) => { if (!w.br && wkey(w.w)) E.push({ k: wkey(w.w), t: w.at }); }));
+    const n = A.length, m = E.length, at = new Array(n).fill(null); if (!m) return [];
+    // best overall match; skipping a long stretch costs about the same as a short one, so a verse Suno left out stays one clean hole
+    const W = m + 1, M = new Float32Array((n + 1) * W), X = new Float32Array((n + 1) * W), Y = new Float32Array((n + 1) * W), OPEN = -4, EXT = -0.02;
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
+      const c = i * W + j, d = c - W - 1; M[c] = Math.max(M[d], X[d], Y[d]) + (A[i - 1] === E[j - 1].k ? 2 : -1.5);
+      X[c] = Math.max(M[c - W] + OPEN, X[c - W] + EXT, Y[c - W] + OPEN); Y[c] = Math.max(M[c - 1] + OPEN, Y[c - 1] + EXT, X[c - 1] + OPEN);
+    }
+    let bi = n, bj = m, top = -1e9; const best = (c) => Math.max(M[c], X[c], Y[c]);
+    for (let j = 0; j <= m; j++) if (best(n * W + j) > top) { top = best(n * W + j); bi = n; bj = j; }
+    for (let i = 0; i <= n; i++) if (best(i * W + m) > top) { top = best(i * W + m); bi = i; bj = m; }
+    for (let i = bi, j = bj, st = null; i > 0 && j > 0;) {
+      const c = i * W + j; if (!st) st = M[c] >= X[c] && M[c] >= Y[c] ? 'M' : X[c] >= Y[c] ? 'X' : 'Y';
+      if (st === 'M') { if (A[i - 1] === E[j - 1].k) at[i - 1] = E[j - 1].t; i--; j--; st = null; }
+      else if (st === 'X') { const v = X[c]; st = Math.abs(v - (X[c - W] + EXT)) < 1e-3 ? 'X' : Math.abs(v - (M[c - W] + OPEN)) < 1e-3 ? 'M' : 'Y'; i--; }
+      else { const v = Y[c]; st = Math.abs(v - (Y[c - 1] + EXT)) < 1e-3 ? 'Y' : Math.abs(v - (M[c - 1] + OPEN)) < 1e-3 ? 'M' : 'X'; j--; }
+    }
+    const out = [], sungBy = (t) => { let e = t; lines.forEach((L) => { if (L.start <= t + 0.01) e = Math.max(t, L.sung != null ? L.sung : t); }); return e; };
+    secs.forEach((q, k) => {
+      const z = k + 1 < secs.length ? secs[k + 1].a : n; let prev = null, next = null, s;
+      for (let i = q.a - 1; i >= 0; i--) if (at[i] != null) { prev = at[i]; break; }
+      if (z > q.a) {
+        let hit = 0, first = -1; for (let i = q.a; i < z; i++) if (at[i] != null) { hit++; if (first < 0) first = i; }
+        if (hit < (z - q.a) * 0.4) return; // on the sheet, never sung
+        s = at[first] - 0.3; if (prev != null) s = Math.max(s, prev + 0.2);
+      } else { // nothing sung in it: an intro, a solo, an outro
+        for (let i = z; i < n; i++) if (at[i] != null) { next = at[i]; break; }
+        if (prev == null) s = 0; else { s = sungBy(prev) + 0.5; if (next != null && next - s < 2.5) return; }
+      }
+      s = Math.max(0, Math.round(s * 10) / 10); if (out.length && s <= out[out.length - 1].s + 0.3) out.pop(); out.push({ name: q.name, s: s });
+    });
+    return out;
+  }
+  let secC = {};
+  function sectionsOf() { // tags typed into the lyric list win; the sheet fills in the rest
+    if (secC.lines === S.lines && secC.sheet === S.sheet && secC.total === hkTotal() && secC.n === S.ev.length) return secC.out;
+    const mk = S.ev.filter((e) => e.marker && !/^\[(gap|start|end)\]$/i.test(e.text)).map((e) => ({ name: e.text.replace(/^\[|\]$/g, '').trim(), s: e.t, own: true }));
+    let sh = []; try { sh = sheetSections(S.sheet, S.lines); } catch (e) { console.warn('sections', e); }
+    const all = mk.concat(sh.filter((x) => !mk.some((y) => Math.abs(y.s - x.s) < 2.5))).sort((a, b) => a.s - b.s), seen = {};
+    all.forEach((x, i) => { x.e = i + 1 < all.length ? all[i + 1].s : hkTotal(); const k = x.name.toLowerCase(); seen[k] = (seen[k] || 0) + 1; x.id = k + '#' + seen[k]; x.kind = secKind(x.name); });
+    secC = { lines: S.lines, sheet: S.sheet, total: hkTotal(), n: S.ev.length, out: all }; return all;
+  }
+  const KIND = { chorus: 'chorus', verse: 'verse', bridge: 'bridge', pre: 'pre-chorus', post: 'post-chorus', inst: 'solo / instrumental' };
+  // when a background is tied to a section ("chorus#2") or to a kind ("k:chorus" = every chorus)
+  const secSpans = (id) => sectionsOf().filter((x) => (id.slice(0, 2) === 'k:' ? x.kind === id.slice(2) : x.id === id));
+  const secOff = () => (S.preOff != null ? S.preOff : S.rec ? (S.rec.intro || 0) - (S.rec.from || 0) : (S.cfg.introHold || 0));
+  // backgrounds tied to sections play over the others: the rest fill in wherever no section claims the screen
   function segsFor(list, total) {
+    const spans = [], off = secOff(); if (total) list.forEach((b) => { if (b.sec) secSpans(b.sec).forEach((x) => { const a = clamp(x.s + off, 0, total), z = clamp(x.e + off, 0, total); if (z > a) spans.push({ s: a, e: z, b: b }); }); });
+    if (!spans.length) return baseSegs(list, total);
+    const base = baseSegs(list.filter((b) => !b.sec), total), cuts = Array.from(new Set([0, total].concat.apply([0, total], spans.concat(base).map((g) => [g.s, g.e])))).sort((a, b) => a - b), out = [];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const mid = (cuts[i] + cuts[i + 1]) / 2, on = (g) => g.s <= mid && g.e > mid, sp = spans.filter(on), g = sp[sp.length - 1] || base.find(on), b = g ? g.b : null, z = out[out.length - 1];
+      if (z && (!b || z.b === b)) z.e = cuts[i + 1]; else if (z && !z.b) { z.b = b; z.e = cuts[i + 1]; } else out.push({ s: cuts[i], e: cuts[i + 1], b: b });
+    }
+    return out.filter((g) => g.b);
+  }
+  function allItems() { return [].concat(S.bg['16'], S.bg['9'], [S.cover['16'], S.cover['9'], S.end['16'], S.end['9'], S.logo['16'], S.logo['9'], S.sq].filter(Boolean)); }
+  // manual start times are pins; blanks spread evenly between them (same rule the old FFmpeg renderer used)
+  function baseSegs(list, total) {
     const n = list.length; if (!n || !total) return [];
     const st = list.map((b) => (b.start == null ? null : +b.start));
     if (st.every((s) => s == null)) return list.map((b, i) => ({ s: i * total / n, e: (i + 1) * total / n, b: b }));
@@ -262,6 +358,7 @@
   }
   const holdLen = () => { const o = storyTimes(); return Math.max(S.cfg.endHold || 0, o ? o.need : 0); };
   const okImg2 = (i) => (i && (i.naturalWidth || i.width) ? i : null); // the trimmed logo is a canvas, not a picture
+  const sqImg = () => elOk(S.sq) || okImg(AUTO.cover); // the 1x1: the catalog's cover unless you put another one in
   const elOk = (it) => (it && it.el && it.ready ? it.el : null);
   const soft = {}; // a blurred, darker copy of the album art: the background when there isn't one
   function softArt(el, W, H) {
@@ -274,13 +371,13 @@
   function drawCoverArt(ctx, fmt, W, H, a, zoom) {
     const own = elOk(S.cover[fmt]); if (a <= 0) return;
     if (own) return coverDraw(ctx, own, W, H, a, zoom);
-    const sq = okImg(AUTO.cover); if (!sq) return; // no wide or tall version: the square cover, over a soft copy of itself
+    const sq = sqImg(); if (!sq) return; // no wide or tall version: the square cover, over a soft copy of itself
     ctx.globalAlpha = a; ctx.drawImage(softArt(sq, W, H), 0, 0, W, H);
     const s = Math.min(W, H) * 0.84 * (1 + (zoom - 1) / 3); ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = s * 0.06; ctx.drawImage(sq, (W - s) / 2, (H - s) / 2, s, s); ctx.restore(); ctx.globalAlpha = 1;
   }
   function drawStoryBack(ctx, fmt, W, H) { // nothing under the lyrics yet? use the soft copy
     if (!S.cfg.cv || S.cfg.viz || S.bg[fmt].length) return;
-    const el = elOk(S.cover[fmt]) || okImg(AUTO.cover); if (el) { ctx.globalAlpha = 1; ctx.drawImage(softArt(el, W, H), 0, 0, W, H); }
+    const el = elOk(S.cover[fmt]) || sqImg(); if (el) { ctx.globalAlpha = 1; ctx.drawImage(softArt(el, W, H), 0, 0, W, H); }
   }
   function drawStory(ctx, fmt, t, bgT, W, H, total) {
     const o = storyTimes(); if (!o) return;
@@ -297,29 +394,92 @@
     }
   }
   function storyNote() {
-    const e = $('mvCvNote'); if (!e) return; const o = storyTimes(), f = S.fmt === '16' ? '16:9' : '9:16', it = S.cover[S.fmt];
+    renderBasics(); const e = $('mvCvNote'); if (!e) return; const o = storyTimes();
     $('mvCvBox').classList.toggle('hidden', !S.cfg.cv); $('mvCv').checked = !!S.cfg.cv; $('mvCvLogo').checked = !!S.cfg.cvLogo;
-    $('mvCvName').innerHTML = it ? esc(it.name) + (!it.url ? ' <span class="mv-warn">(re-pick)</span>' : it.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">No ' + f + ' art picked, so it uses the square cover</span>';
-    $('mvCvClear').style.display = it ? '' : 'none';
     e.textContent = !o ? '' : !S.lines.length ? 'Time the lyrics first and this lines itself up.' : (o.out1 != null ? 'Album art until ' + fmtT(o.out1) : 'Sung right away, so no opening art') + ' \u00b7 lyrics \u00b7 album art back at ' + fmtT(o.back0) + (o.logo0 != null ? ' \u00b7 logo at ' + fmtT(o.logo0) : '') + (o.need > (S.cfg.endHold || 0) ? ' \u00b7 runs ' + o.need.toFixed(1) + 's past the song so the ending has room' : '');
   }
-  function addCover(f, link) {
-    let it; if (link) { if (/dropbox\.com\/scl\/fo\//i.test(link)) { toast('That\u2019s a Dropbox FOLDER link \u2014 right-click the file itself and copy its link', true); return false; } it = itemFrom({ src: link }); }
-    else { if (!f) return false; it = { name: f.name, src: null, kind: /^video\//.test(f.type) ? 'video' : 'image', start: null, url: URL.createObjectURL(f) }; mount(it); }
-    S.cover[S.fmt] = it; S.dirty = true; storyNote(); return true;
+  // ---------- the basics: five files that do 90% of the work ----------
+  const SLOTS = [['sq', '1x1 album art'], ['16a', '16x9 album art'], ['9a', '9x16 album art'], ['16b', '16x9 background'], ['9b', '9x16 background']];
+  const slotGet = (k) => (k === 'sq' ? S.sq : k.slice(-1) === 'a' ? S.cover[k.slice(0, -1)] : S.bg[k.slice(0, -1)][0] || null);
+  const STD = { sq: '1x1-album-art', '16a': '16x9-album-art', '9a': '9x16-album-art', '16b': '16x9-background', '9b': '9x16-background' };
+  function slotSet(k, it) {
+    if (it) { it.orig = it.orig || it.name; it.name = S.song.id + '-' + STD[k] + '.' + extOf(it.orig); } // everything ends up with the same clean names
+    if (k === 'sq') S.sq = it;
+    else { const f = k.slice(0, -1); if (k.slice(-1) === 'a') S.cover[f] = it; else if (it) S.bg[f][0] = it; else S.bg[f].shift(); }
+    S.dirty = true;
+  }
+  let basHtml = '';
+  function renderBasics() {
+    const box = $('mvBasics'); if (!box) return;
+    const h = !S.song ? '<div class="mv-dim">Pick a song, then drop its pictures here.</div>' : SLOTS.map(([k, n]) => {
+      const it = slotGet(k), f = k.slice(0, -1), auto = k === 'sq' && !it && okImg(AUTO.cover), src = it ? (it.kind === 'video' ? it.thumb : it.url) : auto ? auto.src : '';
+      const note = it ? (!it.url && !it.getting ? 'pick it again' : it.err ? 'won\u2019t load' : !it.ready ? 'loading\u2026' : it.kind === 'video' ? 'video' : '') : auto ? 'from the catalog' : k === 'sq' ? 'none in the catalog' : k.slice(-1) === 'a' ? 'uses the 1x1' : 'uses soft album art';
+      return '<div class="mv-slot s' + (k === 'sq' ? '1' : f) + (it || auto ? ' has' : '') + '" data-slot="' + k + '" title="' + esc(it ? it.name + (it.orig && it.orig !== it.name ? ' (was ' + it.orig + ')' : '') + ' \u2014 click to change it' : 'Click to pick, or drop a file here') + '"><div class="mv-spic">' + (src ? '<img src="' + esc(src) + '">' : '<span>+</span>')
+        + (it ? '<button class="mv-ib" data-slotx="' + k + '" title="Take it out">&#10005;</button>' : '') + '</div><b>' + n + '</b><i class="' + (/again|won/.test(note) ? 'mv-warn' : '') + '">' + (note || '&#10003;')
+        + (k.slice(-1) === 'b' && it && S.cover[f] ? ' <a data-slotswap="' + f + '" title="Got them backwards? Trade the art and the background">swap</a>' : '') + '</i></div>';
+    }).join('');
+    if (h !== basHtml) { basHtml = h; box.innerHTML = h; }
+  }
+  const PLAIN = /back\s?ground|[-_ ]bg[-_. ]|no.?text|no.?title|no.?logo|plain|blank|clean|cinemagraph/i, ARTY = /cover|art/i;
+  const fromFile = (f) => { const it = { name: f.name, src: null, kind: kindOf(f.name) === 'video' || /^video\//.test(f.type) ? 'video' : 'image', start: null, url: URL.createObjectURL(f) }; mount(it); return it; };
+  // how much fine detail a picture has. Same picture with and without a title? The one with the lettering has more.
+  function busy(it) {
+    try {
+      const e = it.el, w = 480, h = Math.max(1, Math.round(w * e.naturalHeight / e.naturalWidth)), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(e, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data; let n = 0; for (let i = 4; i < d.length; i += 4) if (i % (w * 4) && Math.abs(d[i] + d[i + 1] + d[i + 2] - d[i - 4] - d[i - 3] - d[i - 2]) > 110) n++; return n;
+    } catch (z) { return 0; }
+  }
+  // sort a pile of pictures into the slots: the shape comes from the picture itself, art or background from the file name
+  async function sortIn(items, fillOnly) {
+    const song = S.song, put = []; if (!song) { toast('Pick a song first', true); return put; }
+    for (let i = 0; i < 100 && items.some((it) => !it.ready && !it.err); i++) await wait(150);
+    if (S.song !== song) return put;
+    const fresh = {}, isBg = (it) => it.kind === 'video' || PLAIN.test(it.name), rank = (it) => (isBg(it) ? 0 : ARTY.test(it.name) ? 0 : 1);
+    items.forEach((it) => { it.busy = it.ready && rank(it) ? busy(it) : 0; });
+    items.filter((it) => it.ready).sort((a, b) => rank(a) - rank(b) || b.busy - a.busy).forEach((it) => { // files that say what they are go first, the rest take what's left
+      const e = it.el, q = (e.videoWidth || e.naturalWidth) / (e.videoHeight || e.naturalHeight), f = q > 1.15 ? '16' : q < 0.87 ? '9' : null;
+      let k = !f ? (it.kind === 'video' ? null : 'sq') : f + (isBg(it) ? 'b' : 'a'); if (!k) return;
+      if (f && !isBg(it) && !ARTY.test(it.name) && fresh[k]) k = f + 'b';
+      if (fillOnly && (slotGet(k) || k === 'sq')) return;
+      if (fresh[k]) { if (k.slice(-1) !== 'b') return; S.bg[f].push(it); } else slotSet(k, it);
+      fresh[k] = 1; put.push(it.name);
+    });
+    items.filter((it) => it.err).forEach((it) => toast('Couldn\u2019t open ' + it.name, true));
+    if (put.length) { S.dirty = true; renderBg(); storyNote(); syncControls(); }
+    return put;
+  }
+  async function basicsDrop(files, slot) {
+    const list = Array.from(files).filter((f) => /^(image|video)\//.test(f.type) || /\.(png|jpe?g|webp|gif|mp4|mov|webm|m4v)$/i.test(f.name)); if (!list.length) return;
+    if (!S.song) return toast('Pick a song first', true);
+    if (slot && list.length === 1) { slotSet(slot, fromFile(list[0])); renderBg(); storyNote(); return; }
+    const n = await sortIn(list.map(fromFile)); toast(n.length + ' of ' + list.length + ' files in place' + (n.length < list.length ? '' : '. If an art and background are backwards, click swap'));
+  }
+  function wireBasics() {
+    const box = $('mvBasics'), card = $('mvBasCard'), inp = $('mvBasFile'); let slot = null;
+    box.onclick = (e) => {
+      const x = e.target.closest('[data-slotx]'); if (x) { slotSet(x.dataset.slotx, null); renderBg(); storyNote(); return; }
+      const w = e.target.closest('[data-slotswap]'); if (w) { const f = w.dataset.slotswap, a = S.cover[f], b = S.bg[f][0]; b.start = null; b.sec = null; slotSet(f + 'a', b); slotSet(f + 'b', a); renderBg(); storyNote(); return; }
+      const t = e.target.closest('[data-slot]'); if (t) { slot = t.dataset.slot; inp.multiple = false; inp.click(); }
+    };
+    $('mvBasCopy').onclick = async () => {
+      const L = S.song ? SLOTS.map((x) => slotGet(x[0])).filter((it) => it && it.url) : []; if (!L.length) return toast('No pictures in the slots yet', true);
+      try { for (const it of L) { await saveBlob(await (await fetch(it.url)).blob(), it.name); await wait(250); } toast(L.length + ' named copies saved to ' + (S.dir ? 'the song folder' : 'Downloads')); } catch (e) { toast('Couldn\u2019t save copies: ' + e.message, true); }
+    };
+    $('mvBasAll').onclick = () => { slot = null; inp.multiple = true; inp.click(); };
+    inp.onchange = () => { const f = Array.from(inp.files); inp.value = ''; basicsDrop(f, slot); };
+    $('mvBasLink').onchange = async function () {
+      const v = this.value.trim(); if (!v) return; this.value = ''; if (/dropbox\.com\/scl\/fo\//i.test(v)) return toast('That\u2019s a Dropbox FOLDER link \u2014 right-click the file itself and copy its link', true);
+      const n = await sortIn([itemFrom({ src: v })]); if (n.length) toast('In place: ' + n[0]);
+    };
+    card.ondragover = (e) => { e.preventDefault(); card.classList.add('drag'); }; card.ondragleave = (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove('drag'); };
+    card.ondrop = (e) => { e.preventDefault(); card.classList.remove('drag'); const t = e.target.closest('[data-slot]'); basicsDrop(e.dataTransfer.files, t && t.dataset.slot); };
   }
   // pick the song's folder and the pictures land where they belong, going by their file names
   async function folderFill() {
-    if (!S.song || !S.cfg.cv) return; const got = [];
-    for (const f of ['16', '9']) {
-      const shape = f === '16' ? /16\s?[x-]\s?9|1920x|wide|landscape/i : /9\s?[x-]\s?16|3\s?x\s?4|2\s?x\s?3|1080x1920|tall|portrait|vertical/i;
-      const pics = S.dirFiles.filter((x) => !AUDIO_EXT.test(x.name) && shape.test(x.name)), plain = /back\s?ground|[-_ ]bg[-_. ]|no.?text|no.?title|plain|blank|clean|cinemagraph/i;
-      const art = pics.find((x) => /cover|art/i.test(x.name) && !plain.test(x.name) && kindOf(x.name) === 'image'), back = pics.find((x) => plain.test(x.name));
-      const put = async (x) => { const it = { name: x.name, src: null, kind: kindOf(x.name), start: null, url: URL.createObjectURL(await x.get()) }; mount(it); got.push(x.name); return it; };
-      if (art && !S.cover[f]) S.cover[f] = await put(art);
-      if (back && !S.bg[f].length) S.bg[f].push(await put(back));
-    }
-    if (got.length) { S.dirty = true; renderBg(); storyNote(); toast('Put in place from the folder: ' + got.join(', ')); }
+    if (!S.song || S.looksMode) return;
+    const all = S.dirFiles.filter((x) => !AUDIO_EXT.test(x.name)), shaped = all.filter((x) => /(16|9)\s?[x-]\s?(16|9)|3\s?x\s?4|2\s?x\s?3|wide|landscape|tall|portrait|vertical/i.test(x.name)), pick = shaped.length ? shaped : all.length <= 8 ? all : [];
+    const have = new Set([].concat.apply([], allItems().map((x) => [x.name, x.orig]))), items = []; for (const x of pick.slice(0, 12)) if (!have.has(x.name)) items.push(fromFile(await x.get()));
+    if (!items.length) return; const got = await sortIn(items, true); if (got.length) toast('Put in place from the folder: ' + got.join(', '));
   }
   // covers a corner watermark (e.g. Gemini) with the artist's own logo, drawn on every frame, same spot throughout
   function drawLogo(ctx, fmt, W, H) {
@@ -551,9 +711,9 @@
     const s = S.song, nm = s ? Z.credit(s.title, vzArtistName(), s.artistId) : { title: 'Pick a song', artist: '' };
     VZP.draw(ctx, { W: W, H: H, scale: scale, t: t, bgT: bgT, cfg: S.cfg, lines: S.lines, lyrics: !!lyrics && S.lines.length > 0, weight: fontWeight(), offset: S.cfg.offset, maxHold: S.cfg.maxHold, total: S.total,
       title: nm.title, artist: nm.artist, album: s && !/^singles?$/i.test(s.album || '') ? s.album : '', albumArt: okImg(AUTO.album), logo: okImg(AUTO.logo),
-      drawArt: (c, w, h) => { // your backgrounds if you added any, otherwise the song's own cover
-        if (S.bg[fmt].some((b) => b.ready)) { drawBackground(c, fmt, bgT, w, h, total); return true; }
-        const im = okImg(AUTO.cover); if (!im) return false; VZP.cover(c, im, 0, 0, w, h); return true;
+      drawArt: (c, w, h) => { // always the album art (Steve); a background only shows here when the song has no cover at all
+        const im = sqImg(); if (im) { VZP.cover(c, im, 0, 0, w, h); return true; }
+        if (S.bg[fmt].some((b) => b.ready)) { drawBackground(c, fmt, bgT, w, h, total); return true; } return false;
       } });
   }
 
@@ -588,7 +748,8 @@
   function stopClock() { if (clock) { clock.terminate(); clock = null; } }
   function tick() { requestAnimationFrame(tick); if (!clock) frame(); }
   function frame() {
-    if (!built) return;
+    if (!built) return; if (S.sqShown !== AUTO.cover) { S.sqShown = AUTO.cover; renderBasics(); }
+    { const need = !!(S.song && (S.dirty || S.tsDirty)), b = $('mvSave'); if (b && S.needShown !== need) { S.needShown = need; b.classList.toggle('need', need); b.textContent = need ? '\u25cf Save video' : 'Save video'; } }
     const visible = !$('view-mkvideo').classList.contains('hidden');
     if (!visible && !S.rec) { if (!audio.paused) audio.pause(); return; }
     const R = S.rec;
@@ -811,6 +972,32 @@
   .mv-tabs{display:flex;gap:4px;margin:4px 0 0;border-bottom:1px solid var(--line)}
   .mv-tabs button{background:none;color:var(--muted);padding:8px 14px;font-size:14px;font-weight:600;border-radius:8px 8px 0 0;border:1px solid transparent;border-bottom:none;margin-bottom:-1px}
   .mv-tabs button.on{color:var(--cream);background:var(--panel);border-color:var(--line)}
+  main:has(#view-mkvideo:not(.hidden)){max-width:1760px}
+  #view-mkvideo:not(.looks) .mv-left:not(.hk){display:flex;flex-direction:column;height:calc(100vh - var(--mvTop,10px) - 10px);min-height:460px;container-type:inline-size}
+  #view-mkvideo:not(.looks) .mv-left:not(.hk) .mv-stagewrap{flex:none}
+  #view-mkvideo:not(.looks) .mv-left:not(.hk) #mvCanvas{width:min(100%, calc((100vh - var(--mvTop,10px)) * var(--mvPic,.46) * 1.7778));height:auto}
+  .mv-left:not(.hk) .mv-work{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
+  .mv-left:not(.hk) #mvLinesPane:not(.hidden){flex:1;min-height:0;display:flex;flex-direction:column}
+  #view-mkvideo:not(.looks) .mv-left:not(.hk) .mv-lines{flex:1;min-height:90px;max-height:none;margin-top:8px}
+  .mv-grip{height:12px;flex:none;cursor:row-resize;touch-action:none;display:flex;align-items:center;justify-content:center}
+  .mv-grip:after{content:'';width:64px;height:4px;border-radius:9px;background:var(--line)} .mv-grip:hover:after{background:var(--warn)}
+  .mv-left.hk .mv-grip,.looks .mv-grip{display:none}
+  .mv-basics{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px} #mvBasCard.drag{outline:2px dashed var(--warn);outline-offset:-6px}
+  .mv-slot{cursor:pointer;font-size:12px;display:flex;flex-direction:column;gap:2px} .mv-slot b{font-weight:600} .mv-slot i{font-style:normal;color:var(--muted);font-size:11.5px} .mv-slot a{color:var(--warn);text-decoration:underline}
+  .mv-spic{position:relative;height:112px;border:1px dashed var(--line);border-radius:8px;overflow:hidden;background:var(--panel2);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:26px;margin-bottom:3px}
+  .mv-slot.has .mv-spic{border-style:solid} .mv-slot:hover .mv-spic{border-color:var(--warn)} .mv-spic img{width:100%;height:100%;object-fit:cover}
+  .mv-slot.s1 .mv-spic{width:112px} .mv-slot.s16 .mv-spic{width:199px} .mv-slot.s9 .mv-spic{width:63px} .mv-slot.s9{width:104px}
+  .mv-spic .mv-ib{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.65);border-radius:6px;font-size:11px;padding:2px 6px}
+  .mv-tip{margin:6px 2px 0} .mv-tip summary{cursor:pointer}
+  .mv-sec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--warn);background:var(--panel2);padding:3px 10px}
+  .mv-tabs{align-items:center} .mv-tabs .mv-savebtn{border-radius:8px;margin:0 0 5px;border:0;background:var(--panel2);color:var(--muted);padding:7px 14px !important} .mv-tabs .mv-savebtn.need{background:var(--red);color:#fff}
+  .mv-bgs{padding:4px 6px !important;font-size:12px !important;margin-top:3px;width:100%} .mv-bgt.hidden{display:none}
+  @media(min-width:701px){
+    #view-mkvideo:not(.looks) .mv-left.tall:not(.hk){flex-direction:row;gap:14px}
+    #view-mkvideo:not(.looks) .mv-left.tall:not(.hk) #mvCanvas{width:min(44cqw, calc((100vh - var(--mvTop,10px) - 72px) * .5625));height:auto}
+    .mv-left.tall:not(.hk) .mv-stagewrap{align-self:flex-start} .mv-left.tall:not(.hk) .mv-grip{display:none}
+    .mv-left.tall:not(.hk) .mv-time{min-width:0;font-size:12px}
+  }
   .mv-left.hk{position:static !important}
   .mv-left.hk #mvCanvas{width:min(100%, calc(46vh * 1.7778))}
   .mv-left.hk #mvCanvas.v{width:auto;height:46vh}
@@ -866,12 +1053,18 @@
       <div id="mvStatus" class="mv-status mv-vid"></div>
       <div class="save-bar mv-vid" style="margin-top:14px">
         <button class="btn btn-blue mv-sm" id="mvFolderBtn">&#128193; Pick song folder</button>
+        <select id="mvSaved" title="Open a video you saved before" style="width:auto;max-width:260px;padding:8px 10px;font-size:13px"><option value="">Saved videos…</option></select>
         <button class="btn btn-ghost mv-sm" id="mvReload" title="Pull the latest saved timestamps">&#8635; Reload timestamps</button>
         <button class="btn btn-ghost mv-sm" id="mvEditTs">Edit timestamps</button>
         <span class="mv-dim" id="mvFolderName">Optional: pick the song's folder to click-add its video / images / MP3 &mdash; finished videos save back into it.</span>
         <input type="file" id="mvDirInput" webkitdirectory multiple style="display:none">
       </div>
       <div id="mvFolder" class="mv-chips"></div>
+    </div>
+    <div class="card mv-vid" id="mvBasCard" style="max-width:none;margin-top:14px">
+      <div class="mv-row" style="flex-wrap:wrap;margin-top:0"><h3 style="margin:0">The basics</h3><span class="mv-dim" style="flex:1;min-width:220px">Drop all five here at once, whatever they\u2019re called. They get sorted and named for you. No background? It uses a soft copy of the album art.</span>
+        <button class="btn btn-blue mv-sm" id="mvBasAll">Pick files&hellip;</button><button class="btn btn-ghost mv-sm" id="mvBasCopy" title="Puts copies with the clean names in the song folder you picked, or in Downloads">Save named copies</button><input id="mvBasLink" placeholder="or paste a Dropbox link" style="width:200px"><input type="file" id="mvBasFile" accept="image/*,video/*" style="display:none"></div>
+      <div id="mvBasics" class="mv-basics"></div>
     </div>
     <div class="mv-main">
       <div class="mv-left">
@@ -880,8 +1073,9 @@
           <div class="mv-transport"><button class="mv-pp" id="mvPP">&#9654;</button><input type="range" id="mvSeek" min="0" max="1000" value="0"><span id="mvTime" class="mv-time">0:00 / 0:00</span></div>
         </div>
         <div class="mv-row mv-lkonly"><button class="btn btn-ghost mv-sm" data-lkfmt="16">TV / computer</button><button class="btn btn-ghost mv-sm" data-lkfmt="9">Phone</button></div>
-        <div class="mv-dim mv-vid" style="margin:7px 2px">Drag the lyrics on the frame to move them &middot; click a word to stress it &middot; Space = play/pause.</div>
-        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button></div>
+        <div class="mv-grip mv-vid" id="mvGrip" title="Drag to make the picture bigger or smaller"></div>
+        <div class="mv-work">
+        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button><span style="flex:1"></span><span class="mv-dim" id="mvSaveMsg" style="align-self:center"></span><button class="btn mv-sm mv-savebtn" id="mvSave" title="Saves everything for this song: pictures, fonts, colors, timing and hooks. Pick the song later and it all comes back.">Save video</button></div>
         <div id="mvLinesPane" class="mv-vid">
         <div class="mv-tsbar hidden" id="mvTsBar">
           <button class="btn btn-blue mv-sm" id="mvTimeIt" title="Listens to the vocal and times every word">&#10024; Time it for me</button>
@@ -892,7 +1086,7 @@
           <button class="btn btn-red mv-sm" id="mvTsSave" disabled>Lyrics saved</button>
         </div>
         <div class="mv-dim" id="mvTimeMsg" style="margin:6px 2px 0;color:var(--warn)"></div>
-        <div class="mv-dim" style="margin:6px 2px 0">Fix a line right here: edit the time or the words and press Enter. To re-time by ear, click the line, play, and press <b>Enter</b> the moment it’s sung (&#9201; does the same). Changes show in the preview immediately; <b>Save lyric changes</b> writes them to the song’s timestamps.</div>
+        <details class="mv-dim mv-tip"><summary>How this works</summary>Fix a line right here: edit the time or the words and press Enter. To re-time by ear, click the line, play, and press <b>Enter</b> the moment it’s sung (&#9201; does the same). Changes show in the preview immediately; <b>Save lyric changes</b> writes them to the song’s timestamps. Drag the lyrics on the picture to move them, click a word there to stress it, Space plays and pauses.</details>
         <div id="mvLines" class="mv-lines"></div>
         </div>
         <div id="mvHooksPane" class="hidden">
@@ -926,6 +1120,7 @@
           <div class="mv-dim" id="hkNow" style="margin-top:6px"></div>
           <div class="mv-dim" id="hkMsg" style="margin-top:4px">Uses this song&rsquo;s backgrounds and lyric look. Both sizes record at the same time, in real time, into a <b>Hooks</b> folder inside the song folder.</div>
         </div>
+        </div>
       </div>
       <div>
         <div class="card mv-card mv-vid">
@@ -934,20 +1129,17 @@
           <label class="mv-chk" style="margin-top:8px"><input type="checkbox" id="mvCv"> <b>Album art opens and closes the video</b></label>
           <div id="mvCvBox" class="hidden" style="border-left:3px solid var(--warn);padding:2px 0 4px 10px;margin-bottom:10px">
             <div class="mv-dim">Album art first, then it dissolves to your background just before the first word. When the singing ends the art comes back, then the logo. It times itself from the lyrics.</div>
-            <span class="mv-lab">Album art, with the title</span>
-            <div id="mvCvName" style="font-size:13.5px;margin-bottom:4px"></div>
-            <div class="mv-row"><input id="mvCvLink" placeholder="Dropbox link&hellip;"><label class="btn btn-ghost mv-sm mv-file">Pick&hellip;<input type="file" id="mvCvFile" accept="image/*,video/*"></label><button class="btn btn-ghost mv-sm" id="mvCvClear" title="Take it out">&#10005;</button></div>
             ${slider('cvIn')}${slider('cvX')}
             <label class="mv-chk"><input type="checkbox" id="mvCvLogo"> Finish on the Hello Texas Records logo</label>
             ${slider('cvLogoLen')}
             <div class="mv-dim" id="mvCvNote" style="color:var(--warn)"></div>
           </div>
           <span class="mv-lab">Background under the lyrics (no title)</span>
-          <div class="mv-dim">Each frame size has its own set. A video loops for its whole slot &mdash; one video = the whole song. Start times are optional (blank = auto).</div>
+          <div class="mv-dim">Each frame size has its own set. A video loops for its whole slot &mdash; one video = the whole song. Give each one a start time, or tie it to a section: one for the verses, another for <b>every chorus</b>. Sections come from the [Verse] and [Chorus] tags on your lyric sheet.</div>
           <div id="mvBgList" class="mv-bglist"></div>
           <div class="mv-row"><input id="mvLink" placeholder="Paste a Dropbox link (video or image)"><button class="btn btn-ghost mv-sm" id="mvLinkAdd">Add</button></div>
           <div class="mv-row"><label class="btn btn-ghost mv-sm mv-file">Pick file(s)&hellip;<input type="file" id="mvFiles" accept="image/*,video/*" multiple></label>
-            <button class="btn btn-ghost mv-sm" id="mvEven" title="Clear all start times">Spread evenly</button></div>
+            <button class="btn btn-ghost mv-sm" id="mvEven" title="Clear all start times and sections">Spread evenly</button></div>
           <span class="mv-lab">Transition between backgrounds</span>
           ${seg('transition', [['dissolve', 'Dissolve'], ['fade', 'Fade (black)']])}
           ${slider('crossfade')}
@@ -965,7 +1157,7 @@
         <div class="card mv-card">
           <h4><span class="n">&#9835;</span><span class="mv-vid">Video style</span><span class="mv-lkonly">The look</span></h4>
           <div class="mv-vid">${seg('viz', [['false', 'Lyric video'], ['true', 'Visualizer']])}</div>
-          <div class="mv-dim mv-vid">Visualizer = song cover, scrolling lyrics, title and live spectrum, with the album cover and HTR logo underneath. It fills itself in from the catalog, so there\u2019s nothing to add. Put a clip in Backgrounds and it plays in the art panel instead of the cover. Font and UPPERCASE come from <b>Lyrics look</b>.</div>
+          <div class="mv-dim mv-vid">Visualizer = song cover, scrolling lyrics, title and live spectrum, with the album cover and HTR logo underneath. It fills itself in from the catalog, so there\u2019s nothing to add. Font and UPPERCASE come from <b>Lyrics look</b>.</div>
           <div id="mvVzBox">
           <span class="mv-lab">Energy</span>
           ${slider('vzEnergy')}
@@ -1055,7 +1247,6 @@
           <label class="mv-chk"><input type="checkbox" id="mvListen" checked> Play the audio out loud while it records</label>
           <label class="mv-chk" title="Same video at a much lower bitrate - the one to put in Dropbox for an Exclusive on the artist site"><input type="checkbox" id="mvWeb"> Also save an extra-small <b>website copy</b> (optional)</label>
           <div class="save-bar" style="margin-top:6px">
-            <button class="btn btn-ghost mv-sm" id="mvSave">Save setup</button>
             <button class="btn btn-ghost mv-sm" id="mvTest" title="Records only the first 20 seconds">Quick test (20s)</button>
           </div>
           <button class="btn btn-red mv-go" id="mvGo">&#127916; Make Video</button>
@@ -1150,7 +1341,7 @@
   function setFmt(f) {
     S.fmt = f;
     const [W, H] = SIZES[f]; cv.width = W * PREVIEW_SCALE; cv.height = H * PREVIEW_SCALE;
-    cv.classList.toggle('v', f === '9');
+    cv.classList.toggle('v', f === '9'); document.querySelector('#view-mkvideo .mv-left').classList.toggle('tall', f === '9');
     renderBg(); renderEnd(); renderLogo(); renderFolder(); storyNote();
   }
 
@@ -1163,11 +1354,11 @@
     if (!S.ev.length) { box.innerHTML = '<div class="mv-dim" style="padding:12px">No saved timestamps for this song yet &mdash; stamp them in Lyric Timestamps (button above), save, then Reload timestamps. Or add lines right here with <b>+ Line at playhead</b>.</div>'; return; }
     const c = S.cfg, li = {};
     S.lines.forEach((L, i) => { li[L.evId] = i; });
-    const keep = box.scrollTop;
+    const keep = box.scrollTop, sx = {}; sectionsOf().forEach((x) => { if (x.own) return; const l = S.lines.find((y) => y.start >= x.s - 0.05 && y.start < x.e); if (l) sx[l.evId] = x.name; });
     box.innerHTML = S.ev.map((e) => {
       const i = li[e.id], L = i != null ? S.lines[i] : null;
       const own = L && (c.linePos[L.key] || c.lineSize[L.key] != null || c.lineStyle[L.key]);
-      return '<div class="mv-line' + (e.marker ? ' mk' : '') + (e.id === S.sel ? ' pick' : '') + '" data-ev="' + e.id + '"' + (i != null ? ' data-li="' + i + '"' : '') + '>'
+      return (sx[e.id] ? '<div class="mv-sec">' + esc(sx[e.id]) + '</div>' : '') + '<div class="mv-line' + (e.marker ? ' mk' : '') + (e.id === S.sel ? ' pick' : '') + '" data-ev="' + e.id + '"' + (i != null ? ' data-li="' + i + '"' : '') + '>'
         + '<input class="mv-lt" data-evt="' + e.id + '" value="' + fmtT(e.t) + '" title="Start time (M:SS.s) \u2014 type a new one and press Enter">'
         + '<button class="mv-ib" data-evnow="' + e.id + '" title="Set to the current playhead (or select the row and press Enter while it plays)">&#9201;</button>'
         + '<button class="mv-ib" data-evn="' + e.id + ',-0.1" title="0.1s earlier">&minus;</button><button class="mv-ib" data-evn="' + e.id + ',0.1" title="0.1s later">+</button>'
@@ -1197,7 +1388,7 @@
       if (c.lineStyle[o.key]) lst[L.key] = c.lineStyle[o.key];
       Object.keys(c.stress).forEach((k) => { const cut = k.lastIndexOf(':'); if (k.slice(0, cut) === o.key && +k.slice(cut + 1) < L.words.length) st[L.key + ':' + k.slice(cut + 1)] = c.stress[k]; });
     });
-    c.linePos = lp; c.lineSize = ls; c.stress = st; c.lineStyle = lst;
+    c.linePos = lp; c.lineSize = ls; c.stress = st; c.lineStyle = lst; renderBg();
     S.tsDirty = true; S.dirty = true; S.shown = -1; S._marked = null;
     renderLines(); syncControls();
   }
@@ -1255,7 +1446,7 @@
       const words = mine || (await B().lyricsOf(song)); if (!words) { say(''); return toast('No lyrics saved for this song yet. Paste them in Lyrics / Timestamps first.', true); }
       await B().alignSong(song, words, say); if (S.song !== song) return toast(song.title + ' is timed');
       const before = S.ev.length ? { ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle } : null;
-      await loadTimestamps(); if (before) S.tsHist.push(JSON.stringify(before)); S.statusBits[0] = [true, S.lines.length + ' lyric lines, every word timed']; showStatus(); renderLines(); syncControls(); say(S.skipped.length ? 'On the lyric sheet but not sung in this recording, so left out (' + S.skipped.length + '): ' + S.skipped.join(' / ') : ''); toast('Every word is timed. Press play and see.');
+      await loadTimestamps(); if (before) S.tsHist.push(JSON.stringify(before)); S.statusBits[0] = [true, S.lines.length + ' lyric lines, every word timed']; showStatus(); if (!S.sheet && B().lyricsOf) S.sheet = await B().lyricsOf(song); renderLines(); renderBg(); syncControls(); say(S.skipped.length ? 'On the lyric sheet but not sung in this recording, so left out (' + S.skipped.length + '): ' + S.skipped.join(' / ') : ''); toast('Every word is timed. Press play and see.');
     } catch (e) { say(''); toast('Timing didn\u2019t work: ' + e.message, true); } finally { btn.disabled = false; }
   }
   // end this caption early: add a [gap] after it (at the playhead if it's inside the line, else ~80% through)
@@ -1319,17 +1510,25 @@
   }
 
   // ---------- backgrounds UI ----------
+  function secPick(b, i) {
+    const L = sectionsOf(); if (!L.length && !b.sec) return '';
+    const n = {}; L.forEach((x) => { n[x.kind] = (n[x.kind] || 0) + 1; });
+    const o = (v, t) => '<option value="' + esc(v) + '"' + (b.sec === v ? ' selected' : '') + '>' + esc(t) + '</option>', ks = Object.keys(KIND).filter((k) => n[k] > 1);
+    return '<select class="mv-bgs" data-bgsec="' + i + '" title="When this one shows"><option value="">Shows: automatic, or by the time box</option>'
+      + ks.map((k) => o('k:' + k, 'Every ' + KIND[k])).join('') + L.map((x) => o(x.id, x.name + ' \u00b7 ' + fmtS(x.s))).join('')
+      + (b.sec && !secSpans(b.sec).length ? '<option selected value="' + esc(b.sec) + '">' + esc(b.sec.replace(/^k:|#\d+$/g, '')) + ' (not in this song)</option>' : '') + '</select>';
+  }
   function renderBg() {
     const box = $('mvBgList'); if (!box) return;
-    if (document.activeElement && document.activeElement.classList.contains('mv-bgt')) { S.bgPending = true; return; }
+    if (document.activeElement && /mv-bg[ts]\b/.test(document.activeElement.className)) { S.bgPending = true; return; }
     const list = S.bg[S.fmt];
     box.innerHTML = list.length ? list.map((b, i) => {
       const th = b.thumb ? '<img src="' + b.thumb + '">' : '<div class="mv-ph">' + (b.kind === 'video' ? '&#9654;' : '&#9635;') + '</div>';
-      const state = (!b.url ? '<span class="mv-warn">re-pick this file (or pick its folder)</span>' : b.err ? '<span class="mv-warn">can\u2019t load \u2014 check the link</span>'
+      const state = (!b.url ? b.getting ? '<span class="mv-dim">loading\u2026</span>' : '<span class="mv-warn">re-pick this file (or pick its folder)</span>' : b.err ? '<span class="mv-warn">can\u2019t load \u2014 check the link</span>'
         : !b.ready ? '<span class="mv-dim">loading\u2026</span>' : (b.kind === 'video' ? '<span class="mv-tag">VIDEO ' + fmtS(b.el.duration) + '</span>' : ''))
-        + ' <span class="mv-dim">' + (b.src ? 'Dropbox' : 'local file') + '</span>';
-      return '<div class="mv-bg">' + th + '<div class="mv-bgn"><div title="' + esc(b.name) + '">' + esc(b.name) + '</div>' + state + '</div>'
-        + '<input class="mv-bgt" data-bgt="' + i + '" value="' + (b.start == null ? '' : fmtT(b.start)) + '" placeholder="auto" title="Start time M:SS (blank = auto)">'
+        + ' <span class="mv-dim">' + (b.src ? 'Dropbox' : b.file ? 'saved' : 'from this computer') + '</span>';
+      return '<div class="mv-bg">' + th + '<div class="mv-bgn"><div title="' + esc(b.name) + '">' + esc(b.name) + '</div>' + state + secPick(b, i) + '</div>'
+        + '<input class="mv-bgt' + (b.sec ? ' hidden' : '') + '" data-bgt="' + i + '" value="' + (b.start == null ? '' : fmtT(b.start)) + '" placeholder="auto" title="Start time M:SS (blank = auto)">'
         + (b.kind === 'video' ? '<button class="mv-ib" data-bgalign="' + i + '" title="Line up this video\u2019s own audio with the song\u2019s start, more precisely than the 1-second start field"' + (b.trimIn ? ' style="color:var(--ok)"' : '') + '>' + (b.trimIn ? '\u2713 ' + b.trimIn.toFixed(2) + 's' : '\u21C6 Align') + '</button>' : '')
         + (i ? '<button class="mv-ib" data-bgup="' + i + '" title="Move up">&#8593;</button>' : '')
         + '<button class="mv-ib" data-bgrm="' + i + '" title="Remove">&#10005;</button></div>';
@@ -1338,12 +1537,12 @@
   function renderEnd() {
     const el = $('mvEndName'); if (!el) return;
     const e = S.end[S.fmt];
-    el.innerHTML = e ? '&mdash; ' + esc(e.name) + (!e.url ? ' <span class="mv-warn">(re-pick)</span>' : e.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">(none)</span>';
+    el.innerHTML = e ? '&mdash; ' + esc(e.name) + (!e.url ? pickNote(e) : e.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">(none)</span>';
   }
   function renderLogo() {
     const el = $('mvLogoName'); if (!el) return;
     const e = S.logo[S.fmt];
-    el.innerHTML = e ? '&mdash; ' + esc(e.name) + (!e.url ? ' <span class="mv-warn">(re-pick)</span>' : e.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">(none)</span>';
+    el.innerHTML = e ? '&mdash; ' + esc(e.name) + (!e.url ? pickNote(e) : e.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">(none)</span>';
   }
   function addLogoLink(v) {
     v = (v || '').trim(); if (!v) return false;
@@ -1397,7 +1596,7 @@
   }
   async function afterFolder() {
     S.dirFiles.sort((a, b) => a.name.localeCompare(b.name));
-    for (const it of allItems()) if (!it.url) { const f = S.dirFiles.find((x) => x.name === it.name); if (f) { it.url = URL.createObjectURL(await f.get()); mount(it); } }
+    for (const it of allItems()) if (!it.url) { const f = S.dirFiles.find((x) => x.name === it.name || x.name === it.orig); if (f) { it.url = URL.createObjectURL(await f.get()); mount(it); } }
     await folderFill();
     renderFolder(); renderBg(); renderEnd(); storyNote();
     if (!S.dirFiles.length) toast('No audio, video or images found in that folder', true);
@@ -1446,13 +1645,19 @@
     try { const f = await b.gh(P('data/lyrics/' + S.song.id + '-timestamps.txt?ref=main')); S.ev = parseEvents(b.b64decode(f.content)); S.lines = deriveLines(S.ev); return true; }
     catch (e) { S.ev = []; S.lines = []; return false; }
   }
+  let SV = [];
+  async function loadSaved() { try { SV = (await B().gh(P('data/video-projects?ref=main&cb=' + Date.now()))).map((f) => f.name.replace(/\.json$/, '')); } catch (e) { SV = []; } fillSaved(); }
+  function fillSaved() {
+    const L = SV.map((id) => S.songs.find((s) => s.id === id)).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title)), arts = (B().getArtists && B().getArtists()) || [];
+    $('mvSaved').innerHTML = '<option value="">Saved videos (' + L.length + ')\u2026</option>' + L.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.title + ' \u2014 ' + ((arts.find((a) => a.id === s.artistId) || {}).name || s.artistId)) + '</option>').join('');
+  }
   async function pickSong(id) {
     if (S.rec) { toast('Finish or cancel the render first', true); $('mvSong').value = S.song ? S.song.id : ''; return; }
     if ((S.dirty || S.tsDirty) && S.song && S.song.id !== id && !confirm('Unsaved ' + (S.tsDirty ? 'lyric edits and ' : '') + 'video setup changes for "' + S.song.title + '" will be lost. Switch songs anyway?')) { $('mvSong').value = S.song.id; return; }
     const song = S.songs.find((s) => s.id === id); if (!song) return;
     const b = B();
     audio.pause(); allItems().forEach((it) => { if (it.el && it.el.pause) it.el.pause(); });
-    Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, dirty: false, total: 0, hooks: [] });
+    Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', sq: null, dirty: false, total: 0, hooks: [] });
     H.sel = null; H.play = null; H.baseKey = ''; H.v0 = 0; H.v1 = 0;
     $('mvSongName').textContent = '\u2014 ' + song.title;
     const src = dbx(b.audioOf(song));
@@ -1463,7 +1668,7 @@
     const own = ((AUTO.looks || {}).songs || {})[song.id];
     if (S.looksMode) S.cfg = Object.assign(S.cfg, clone(Object.keys(look).length ? look : Object.assign({}, Z.PRESETS['Texas Night'], { vzArt: 'square' })), { viz: true }); // what the player would show today
     else if (Object.keys(look).length) S.cfg = Object.assign(S.cfg, clone(look)); // the look is loaded and ready, but a new video starts as a lyric video
-    const hasTs = await loadTimestamps();
+    const [hasTs, sheet] = await Promise.all([loadTimestamps(), b.lyricsOf ? b.lyricsOf(song) : '']); if (S.song !== song) return; S.sheet = sheet || '';
     bits.push(hasTs ? [true, S.lines.length + ' lyric lines' + (S.flat ? ', every word timed' : '')] : [false, 'no saved timestamps yet']);
     bits.push(src ? [true, 'audio'] : [false, 'no MP3 link on this song \u2014 pick its folder and click the MP3']);
     try {
@@ -1471,6 +1676,7 @@
       const p = JSON.parse(b.b64decode(f.content));
       if (!S.looksMode) { S.cfg = Object.assign(clone(DEF), clone(look), p.cfg || {}); if (own && S.cfg.viz) Object.assign(S.cfg, clone(own)); }
       ['16', '9'].forEach((k) => { S.bg[k] = ((p.bg && p.bg[k]) || []).map(itemFrom); S.end[k] = p.end && p.end[k] ? itemFrom(p.end[k]) : null; S.logo[k] = p.logo && p.logo[k] ? itemFrom(p.logo[k]) : null; S.cover[k] = p.cover && p.cover[k] ? itemFrom(p.cover[k]) : null; });
+      S.sq = p.sq ? itemFrom(p.sq) : null;
       S.hooks = (Array.isArray(p.hooks) ? p.hooks : []).filter((h) => h && HK[h.type]).map((h) => Object.assign({ id: ++_uid, on: true }, h));
       bits.push([true, 'saved video setup loaded']);
     } catch (e) { bits.push([true, 'new video setup']); if (!S.looksMode) S.cfg.cv = true; }
@@ -1481,19 +1687,25 @@
     hkRenderList(); if (H.mode === 'hooks') { hkDraw(); hkAnalyze(); }
   }
   async function saveSetup() {
-    if (!S.song) return toast('Pick a song first', true);
-    const pack = (it) => (it ? { name: it.name, src: it.src || null, kind: it.kind, start: it.start == null ? null : Math.round(it.start * 10) / 10, trimIn: it.trimIn ? Math.round(it.trimIn * 100) / 100 : 0 } : null);
+    if (!S.song) return toast('Pick a song first', true); const song = S.song;
+    if (S.saving) return; S.saving = true; const big = [], say = (m) => { $('mvSaveMsg').textContent = m; };
+    const pack = (it) => (it ? { sec: it.sec || null, orig: it.orig || null, file: it.file || null, name: it.name, src: it.src || null, kind: it.kind, start: it.start == null ? null : Math.round(it.start * 10) / 10, trimIn: it.trimIn ? Math.round(it.trimIn * 100) / 100 : 0 } : null);
+    try { // the pictures and videos themselves first
+      $('mvSave').disabled = true;
+      for (const it of allItems()) if (!it.src && !it.file && it.url) { say('Saving ' + it.name + '\u2026'); try { if (!(await keepFile(it))) big.push(it.name + ' is too big to store'); } catch (e) { big.push(it.name + ' didn\u2019t upload (' + e.message + ')'); } }
+    } finally { $('mvSave').disabled = false; say(''); S.saving = false; }
+    if (S.song !== song) return;
     const data = { version: 1, song: S.song.id, updated: new Date().toISOString(), cfg: S.cfg,
       bg: { '16': S.bg['16'].map(pack), '9': S.bg['9'].map(pack) }, end: { '16': pack(S.end['16']), '9': pack(S.end['9']) },
-      logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) }, cover: { '16': pack(S.cover['16']), '9': pack(S.cover['9']) },
+      logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) }, cover: { '16': pack(S.cover['16']), '9': pack(S.cover['9']) }, sq: pack(S.sq),
       hooks: S.hooks.map((h) => ({ type: h.type, start: h.start, len: h.len, n: h.n, on: h.on !== false, done: h.done || null })) };
     if (S.tsDirty && !(await saveTimestamps(true))) return;
     try {
       $('mvSave').disabled = true;
       await B().commitFile('data/video-projects/' + S.song.id + '.json', JSON.stringify(data, null, 2) + '\n', 'Video setup: ' + S.song.id);
       S.dirty = false;
-      const local = allItems().some((it) => !it.src);
-      toast('Video setup saved' + (local ? ' \u2014 local files are remembered by name; pick the song folder next time and they reattach' : ''));
+      renderBg(); if (SV.indexOf(S.song.id) < 0) { SV.push(S.song.id); fillSaved(); }
+      toast(big.length ? 'Saved, except: ' + big.join('; ') + '. Pick the song folder next time and it reattaches by name' : 'Video saved. Pick this song any time and it all comes back', !!big.length);
     } catch (e) { toast('Save failed: ' + e.message, true); }
     $('mvSave').disabled = false;
   }
@@ -1616,11 +1828,11 @@
     if (!audio.src) return toast('No audio \u2014 add the MP3 link in Song Catalog, or pick the song folder and click the MP3', true);
     if (S.lyricsOn && !S.lines.length) return toast('No saved timestamps \u2014 stamp the lyrics first (or choose No lyrics)', true);
     const fmts = O.fmts || (S.out === 'both' ? ['16', '9'] : [S.out]);
-    const used = [].concat.apply([], fmts.map((f) => S.bg[f].concat(S.end[f] ? [S.end[f]] : [], S.cfg.cv && S.cover[f] ? [S.cover[f]] : [])));
-    const broken = used.filter((it) => !it.url || it.err);
+    const used = [].concat.apply([], fmts.map((f) => (S.cfg.viz ? [] : S.bg[f]).concat(S.end[f] ? [S.end[f]] : [], S.cfg.cv && S.cover[f] ? [S.cover[f]] : [])));
+    const broken = used.filter((it) => (!it.url && !it.getting) || it.err);
     if (broken.length) return toast('Fix these backgrounds first: ' + broken.map((b) => b.name).join(', '), true);
     if (used.some((it) => !it.ready)) return toast('Backgrounds are still loading \u2014 give it a few seconds', true);
-    const empty = fmts.filter((f) => !S.bg[f].length && !((S.cfg.viz || S.cfg.cv) && (okImg(AUTO.cover) || elOk(S.cover[f])))); // the Visualizer uses the song cover
+    const empty = fmts.filter((f) => !S.bg[f].length && !((S.cfg.viz || S.cfg.cv) && (sqImg() || elOk(S.cover[f])))); // the Visualizer uses the song cover
     if (empty.length && !O.quiet && !confirm('No backgrounds for ' + empty.map((f) => (f === '16' ? '16:9' : '9:16')).join(' & ') + ' \u2014 that video will be black behind the lyrics. Keep going?')) return;
     const mime = pickMime(); if (!mime) return toast('This browser can\u2019t record video \u2014 use Chrome or Edge', true);
     ensureGraph(); await AC.resume();
@@ -1634,6 +1846,7 @@
     const isFullRender = !limit && !from;
     const introH = isFullRender ? (S.cfg.introHold || 0) : 0;
     const preTotal = isFullRender ? (introH + S.total + holdLen()) : undefined;
+    S.preOff = introH - from;
     const seekingVids = syncVideos(fmts, isFullRender ? 0 : from, false, preTotal) || [];
     // Wait for real confirmation the background video(s) actually landed on frame 0 before we start capturing \u2014
     // a fixed delay isn't reliable (seeking a long video can take longer, especially right after it was scrubbed
@@ -1661,7 +1874,7 @@
     });
     S.rec = { list: list, lyrics: S.lyricsOn, ext: ext, mime: mime, limit: limit || 0, hidden: false, t0: null,
       from: from, names: O.names || null, sub: O.sub || '', label: O.label || '', fade: !!O.fade };
-    S.rec.hold = isFullRender ? holdLen() : 0;
+    S.rec.hold = isFullRender ? holdLen() : 0; S.preOff = null;
     S.rec.intro = introH;
     S.rec.full = isFullRender;
     const node = AC.createBufferSource(); node.buffer = songBuf;
@@ -1713,6 +1926,7 @@
     }
     $('mvRenderMsg').innerHTML = msgs.join('<br>') + (R.hidden ? '<br><span class="mv-warn">&#9888; This tab was hidden for part of the render. Give the video a quick watch \u2014 if a background video froze anywhere, re-render with the tab showing.</span>' : '');
     if (!R.names) toast(R.limit ? 'Test clip done' : 'Video done');
+    if (R.full && !R.names) saveSetup(); // anything you made a video of can be reopened and changed
     hkRenderList();
     if (R.done) R.done({ cancel: false, msgs: msgs });
   }
@@ -1818,10 +2032,6 @@
   const hkDone = (h) => !!(h.done && Math.abs(h.done.start - h.start) < 0.05 && Math.abs(h.done.len - h.len) < 0.05);
   const r10 = (x) => Math.round(x * 10) / 10;
   function hkTotal() { return S.total || H.dur || 0; }
-  function sectionsOf() {
-    const mk = S.ev.filter((e) => e.marker && !/^\[(gap|start|end)\]$/i.test(e.text)).sort((a, b) => a.t - b.t);
-    return mk.map((m, i) => ({ name: m.text.replace(/^\[|\]$/g, '').trim(), s: m.t, e: i + 1 < mk.length ? mk[i + 1].t : hkTotal() }));
-  }
   function secKind(name) {
     const n = String(name).toLowerCase();
     if (/pre[\s-]?chorus|build|lift|climb/.test(n)) return 'pre';
@@ -2166,7 +2376,7 @@
     const fmts = ['16', '9'].filter((f) => $(f === '16' ? 'hk16' : 'hk9').checked);
     if (!list.length) return toast('Tick at least one hook to make', true);
     if (!fmts.length) return toast('Pick 16:9, 9:16 or both', true);
-    const empty = fmts.filter((f) => !S.bg[f].length && !((S.cfg.viz || S.cfg.cv) && (okImg(AUTO.cover) || elOk(S.cover[f])))); // the Visualizer uses the song cover
+    const empty = fmts.filter((f) => !S.bg[f].length && !((S.cfg.viz || S.cfg.cv) && (sqImg() || elOk(S.cover[f])))); // the Visualizer uses the song cover
     if (empty.length && !confirm('No backgrounds for ' + empty.map((f) => (f === '16' ? '16:9' : '9:16')).join(' & ') + ' — those hooks will be black behind the lyrics. Keep going?')) return;
     if (!S.dir && !confirm('No song folder picked, so all ' + list.length * fmts.length + ' files will download one at a time.\n\nTip: Cancel, click “Pick song folder” at the top, and they’ll save into a Hooks folder inside it. Download anyway?')) return;
     const secs = list.reduce((a, h) => a + h.len, 0);
@@ -2292,6 +2502,7 @@
     root.addEventListener('change', (e) => {
       const et = e.target.closest('[data-evt]'); if (et) { evSetTime(et.dataset.evt, parseT(et.value)); return; }
       const ex = e.target.closest('[data-evx]'); if (ex) { evSetText(ex.dataset.evx, ex.value); return; }
+      const bs = e.target.closest('[data-bgsec]'); if (bs) { const it = S.bg[S.fmt][+bs.dataset.bgsec], v = bs.value; if (it) { it.sec = v || null; S.dirty = true; } bs.blur(); S.bgPending = false; renderBg(); return; }
       const bt = e.target.closest('[data-bgt]');
       if (bt) { const it = S.bg[S.fmt][+bt.dataset.bgt]; if (it) { it.start = parseT(bt.value); S.dirty = true; } bt.blur(); S.bgPending = false; renderBg(); }
     });
@@ -2315,7 +2526,7 @@
     $('mvLinkAdd').onclick = () => { if (addLink($('mvLink').value)) $('mvLink').value = ''; };
     $('mvLink').onkeydown = (e) => { if (e.key === 'Enter') $('mvLinkAdd').click(); };
     $('mvFiles').onchange = function () { addFiles(this.files); this.value = ''; };
-    $('mvEven').onclick = () => { S.bg[S.fmt].forEach((b) => { b.start = null; }); S.dirty = true; renderBg(); };
+    $('mvEven').onclick = () => { S.bg[S.fmt].forEach((b) => { b.start = null; b.sec = null; }); S.dirty = true; renderBg(); };
     $('mvEndLink').onchange = function () { if (addLink(this.value, true)) this.value = ''; };
     $('mvEndFile').onchange = function () { addFiles(this.files, true); this.value = ''; };
     $('mvEndClear').onclick = () => { S.end[S.fmt] = null; S.dirty = true; renderEnd(); };
@@ -2323,11 +2534,11 @@
     $('mvLogoFile').onchange = function () { addLogoFile(this.files[0]); this.value = ''; };
     $('mvCv').onchange = function () { S.cfg.cv = this.checked; S.dirty = true; if (this.checked) folderFill(); syncControls(); renderBg(); };
     $('mvCvLogo').onchange = function () { S.cfg.cvLogo = this.checked; S.dirty = true; syncControls(); };
-    $('mvCvLink').onchange = function () { if (addCover(null, this.value.trim())) this.value = ''; };
-    $('mvCvFile').onchange = function () { addCover(this.files[0]); this.value = ''; };
-    $('mvCvClear').onclick = () => { S.cover[S.fmt] = null; S.dirty = true; storyNote(); };
     $('mvLogoClear').onclick = () => { S.logo[S.fmt] = null; S.dirty = true; renderLogo(); };
-    $('mvSave').onclick = saveSetup;
+    wireBasics();
+    $('mvSave').onclick = () => saveSetup();
+    $('mvSaved').onchange = function () { const s = S.songs.find((x) => x.id === this.value); this.value = ''; if (!s || S.rec) return; $('mvArtist').value = s.artistId; fillSongs(); $('mvSong').value = s.id; pickSong(s.id); };
+    wireGrip();
     $('mvAddLine').onclick = () => evAdd('New line');
     $('mvTimeIt').onclick = timeIt;
     ['keyup', 'click', 'focusout'].forEach((k) => $('mvLines').addEventListener(k, (e) => { if (e.target.dataset.evx) caretAt = { id: +e.target.dataset.evx, pos: e.target.selectionStart }; }));
@@ -2410,6 +2621,16 @@
     renderLines();
   }
 
+  // the bar under the picture: drag it to trade picture for lyrics (remembered on this computer)
+  function wireGrip() {
+    const g = $('mvGrip'), v = $('view-mkvideo'), set = (x) => v.style.setProperty('--mvPic', x);
+    try { const x = +localStorage.getItem('mvPic'); if (x) set(x); } catch (e) { }
+    g.onpointerdown = (e) => {
+      e.preventDefault(); g.setPointerCapture(e.pointerId); const y0 = e.clientY, h0 = cv.getBoundingClientRect().height, full = window.innerHeight - (parseFloat(getComputedStyle(v).getPropertyValue('--mvTop')) || 10); let x = 0.5;
+      g.onpointermove = (m) => { x = Math.round(clamp((h0 + m.clientY - y0) / full, 0.2, 0.72) * 1000) / 1000; set(x); };
+      g.onpointerup = g.onpointercancel = () => { g.onpointermove = null; try { localStorage.setItem('mvPic', x); } catch (z) { } };
+    };
+  }
   function placeUnderHeader() {
     const h = document.querySelector('header'), top = h && getComputedStyle(h).position === 'sticky' ? h.offsetHeight : 0;
     $('view-mkvideo').style.setProperty('--mvTop', (top + 8) + 'px');
@@ -2424,8 +2645,8 @@
     if (!S.songs) {
       try { await loadSongs(); } catch (e) { toast('Could not load songs: ' + e.message, true); return; }
     }
-    fillArtists();
+    fillArtists(); if (!looks) loadSaved();
   }
 
-  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame };
+  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections };
 })();
