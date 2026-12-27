@@ -530,13 +530,12 @@
     <section id="view-lyrics" class="hidden">
       <div class="card editor" style="max-width:720px">
         <h3>Lyric Timestamps</h3>
-        <div class="sub">Pick a song and paste its lyrics (Suno format is fine — lines in
-        [brackets] become instrumental sections). The cloud aligns them to the audio and
-        saves a <b>-timestamps.txt</b> next to the MP3 in Dropbox. Runs on CPU, so give it
-        a few minutes. (At home, HTR-Menu #22 on your GPU does the same thing faster.)</div>
+        <div class="sub">Pick a song, check the words, and hit <b>Time it for me</b>. It pulls the vocal out of the
+        song, listens to it, and times every single word. When it's done the lines open below so you can play it back
+        and fix anything it missed. [Bracket] notes are ignored, so leave them in or take them out.</div>
         <label>Source</label>
         <select id="lyrMode" onchange="window.lyrSetMode()">
-          <option value="catalog">Catalog song (saves timestamps next to the MP3 in Dropbox)</option>
+          <option value="catalog">Catalog song (saves with the song)</option>
           <option value="upload">Upload a file (experiment — copy/download only, no Dropbox)</option>
           <option value="suno">Suno link (experiment — copy/download only, no Dropbox)</option>
         </select>
@@ -563,14 +562,13 @@
         <label>Lyrics</label>
         <textarea id="lyrText" rows="12" placeholder="[Verse 1]&#10;First line of the verse&#10;Second line&#10;[Chorus]&#10;..."></textarea>
         <div class="save-bar">
-          <button class="btn btn-blue" onclick="window.edFromLyrics()">Time manually in editor</button>
+          <button class="btn btn-red" id="lyrGenBtn" onclick="window.lyrGenerate()">&#10024; Time it for me</button>
+          <button class="btn btn-ghost" onclick="window.edFromLyrics()">Time it by hand</button>
           <button class="btn btn-ghost" onclick="window.lyrSaveSheet()">Save lyrics + Suno to catalog</button>
-          <button class="btn btn-red" id="lyrGenBtn" onclick="window.lyrGenerate()">Generate timestamps (cloud aligner)</button>
           <span id="lyrStatus" style="color:var(--muted);font-size:14px"></span>
         </div>
-        <div class="sub">"Time manually" skips the cloud aligner: your pasted lyrics open in the editor
-        exactly as written (brackets become section markers), and you stamp each line against the audio —
-        the most exact option, and the words are always right.</div>
+        <div class="sub">Runs in the cloud and takes several minutes. You can work on something else, or close this;
+        the times are saved with the song when it finishes.</div>
         <div id="lyrResult" class="hidden">
           <label>Timestamps</label>
           <textarea id="lyrOut" rows="12" readonly></textarea>
@@ -603,17 +601,18 @@
           <span id="edClock" style="font-family:monospace;font-size:20px;min-width:90px">0:00.0</span>
           <button class="btn btn-red" onclick="window.edStamp()">Stamp selected (Enter)</button>
           <button class="btn btn-blue" onclick="window.edGap()" title="Singing stopped: clear the lyrics off the screen at this moment">Clear screen (G)</button>
+          <button class="btn btn-ghost" onclick="window.edAddLine()" title="Adds a line right where the song is">+ Line at playhead</button>
           <button class="btn btn-ghost" onclick="window.edUndo()">&#8630; Undo (Ctrl+Z)</button>
           <span id="edKeys" style="font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line)"></span>
         </div>
         </div>
+        <div id="edNow" style="min-height:58px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:26px;font-weight:700;padding:8px 6px;color:#5c5346" title="What shows on screen, word by word"></div>
         <div id="edRows" style="max-height:440px;overflow:auto;border:1px solid #333;border-radius:8px;padding:4px"></div>
         <div class="save-bar" style="flex-wrap:wrap">
           <button class="btn btn-red" id="edSaveBtn" onclick="window.edSave()">Save to catalog</button>
           <button class="btn btn-blue" onclick="window.edExportSrt()">Export .srt (exact)</button>
           <button class="btn btn-ghost" onclick="window.edDownloadTxt()">Download .txt</button>
-          <button class="btn btn-ghost" onclick="window.edAddLine()">+ Add line</button>
-          <button class="btn btn-ghost" onclick="window.edAddSection()">+ Add section</button>
+                    <button class="btn btn-ghost" onclick="window.edAddSection()">+ Add section</button>
           <button class="btn btn-ghost" title="Remove every [bracketed] tag except [Start] and [End] - drops section-only lines, strips inline brackets from lyric lines" onclick="window.edStripTags()">Strip bracket tags</button>
           <span id="edStatus" class="sub"></span>
         </div>
@@ -4033,48 +4032,56 @@ window.uiConfirm = function (message) {
 
     btn.disabled = true;
     $('lyrResult').classList.add('hidden');
-    $('lyrStatus').textContent = 'Submitting job…';
+    const still = () => mode !== 'catalog' || $('lyrSong').value === songId;
+    const say = (m) => { if (still()) $('lyrStatus').textContent = m; };
     try {
       if (mode === 'upload') {
-        $('lyrStatus').textContent = 'Uploading MP3…';
+        say('Uploading MP3…');
         const b64 = await fileToBase64($('lyrFile').files[0]);
         await putFile(OWNER + '/' + REPO, mp3, b64, 'Lyric upload: ' + songId);
       }
-      await lyrCommitFile('data/lyric-jobs/' + songId + '.txt', lyrics, 'Lyric job: ' + songId);
-      await dispatch('align-lyrics.yml', { song_id: songId, mp3_url: mp3 });
-      $('lyrStatus').textContent = 'Aligning in the cloud (CPU) — a few minutes. Leave this open; the result appears below'
-        + (mode === 'catalog' ? ' and saves next to the MP3 in Dropbox.' : ' to copy/download.');
-      lyrStartPoll(songId, mode !== 'catalog');
+      await alignSong({ id: songId, mp3: mp3 }, lyrics, say);
+      const f = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/lyrics/' + songId + '-timestamps.txt?ref=main');
+      say('');
+      if (!still()) return toast('Lyrics timed: ' + songId);
+      $('lyrOut').value = b64decode(f.content);
+      $('lyrResult').classList.remove('hidden');
+      const song = mode === 'catalog' ? lyrSongs.find((s) => s.id === songId) : null;
+      if (mode !== 'suno') window.edOpen($('lyrOut').value, song ? audioOf(song) : URL.createObjectURL($('lyrFile').files[0]), song ? songId : '', !!song, song ? song.title : '', songId);
+      toast('Every word is timed. Play it back and fix anything that looks off.');
     } catch (e) {
-      $('lyrStatus').textContent = '';
-      btn.disabled = false;
-      toast('Failed to start: ' + e.message, true);
-    }
+      say('');
+      toast('Timing didn\u2019t work: ' + e.message, true);
+    } finally { btn.disabled = false; }
   };
 
-  function lyrStartPoll(songId, isUpload) {
-    if (lyrPoll) clearInterval(lyrPoll);
-    const path = 'data/lyrics/' + songId + '-timestamps.txt';
-    const until = Date.now() + 12 * 60 * 1000;
-    lyrPoll = setInterval(async () => {
+  // Hand a song and its words to the aligner (align-lyrics.yml) and wait for it. Follows that exact run, so an older
+  // set of timestamps can never be mistaken for the new one, and a failure says so.
+  async function alignSong(song, lyrics, say) {
+    say = say || function () { };
+    const mp3 = song.mp3 || audioOf(song);
+    if (!mp3) throw new Error('that song has no MP3 link');
+    const runs = '/repos/' + OWNER + '/' + REPO + '/actions/workflows/align-lyrics.yml/runs?per_page=15&x=';
+    const tag = song.id + ' #' + Date.now().toString(36), t0 = Date.now();
+    say('Starting…');
+    await dispatch('align-lyrics.yml', { song_id: song.id, mp3_url: mp3, lyrics: lyrics, tag: tag });
+    let run = null, miss = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, run ? 10000 : 4000));
+      const min = Math.floor((Date.now() - t0) / 60000), sec = String(Math.floor((Date.now() - t0) / 1000) % 60).padStart(2, '0');
       try {
-        const f = await gh('/repos/' + OWNER + '/' + REPO + '/contents/' + path + '?ref=main');
-        const txt = b64decode(f.content);
-        clearInterval(lyrPoll); lyrPoll = null;
-        $('lyrOut').value = txt;
-        $('lyrResult').classList.remove('hidden');
-        $('lyrStatus').textContent = isUpload
-          ? 'Done — copy or download below.'
-          : 'Done — also saved next to the MP3 in Dropbox.';
-        $('lyrGenBtn').disabled = false;
-      } catch (e) {
-        if (Date.now() > until) {
-          clearInterval(lyrPoll); lyrPoll = null;
-          $('lyrStatus').textContent = 'Still running or failed — check the run on the Dashboard.';
-          $('lyrGenBtn').disabled = false;
-        }
-      }
-    }, 15000);
+        const l = (await gh(runs + Date.now())).workflow_runs; run = l.find((x) => (x.display_title || '').indexOf(tag) >= 0) || run; miss = 0;
+      } catch (e) { if (++miss > 6) throw new Error('lost touch with GitHub. The times will still save with the song when it finishes'); }
+      if (!run && Date.now() - t0 > 90000) throw new Error('the job never started. Try again in a minute');
+      if (run && run.status === 'completed') { if (run.conclusion === 'success') return; throw new Error('the job stopped (' + run.conclusion + '). Details are on the Dashboard under Recent runs'); }
+      if (Date.now() - t0 > 45 * 60000) throw new Error('it has been 45 minutes. Check Recent runs on the Dashboard');
+      say((run && run.status === 'in_progress' ? 'Listening to the vocal' : 'Waiting for a turn') + '… ' + min + ':' + sec);
+    }
+  }
+  // the words for a song: the saved sheet, else what's on the song itself
+  async function lyricsOf(song) {
+    try { const t = b64decode((await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/lyrics/' + song.id + '-sheet.txt?ref=main')).content).trim(); if (t) return t; } catch (e) { /* no sheet */ }
+    return String(song.lyrics || '').trim();
   }
 
   window.lyrCopy = function () {
@@ -4170,6 +4177,7 @@ window.uiConfirm = function (message) {
     raw.split(/\r?\n/).forEach((ln) => {
       let t = ln.trim();
       while (/^\d+:\d{2}(?:\.\d+)?(\s+|$)/.test(t)) t = t.replace(/^\d+:\d{2}(?:\.\d+)?\s*/, '');
+      t = t.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim(); // [Verse 2: airy] notes are no use here
       if (!t) return;
       lines.push(t);
     });
@@ -4197,7 +4205,10 @@ window.uiConfirm = function (message) {
       edLines.push({ t: Math.round(dur * 10) / 10, text: '[End]', marker: true });
   }
 
-  window.edOpen = function (text, audioSrc, songId, canSave, name) {
+  let edWords = null, edLow = [], edSung = [], edCaret = { i: -1, pos: 0 }; // edWords = when each word is really sung, from the aligner
+  window.edOpen = function (text, audioSrc, songId, canSave, name, wordsId) {
+    edWords = null; edLow = []; edSung = []; const wid = wordsId || songId;
+    if (wid) gh('/repos/' + OWNER + '/' + REPO + '/contents/data/lyrics/' + wid + '-words.json?ref=main').then((f) => { if (edSongId === (songId || '')) { const js = JSON.parse(b64decode(f.content)); edWords = MV.flatWords(js); edLow = (js.lines || []).filter((x) => x.score < 0.2 && x.words && x.words[0]).map((x) => +x.words[0][1]); edRender(); } }).catch(() => { });
     edLines = edParseTs(text);
     edHistory = [];
     edSongId = songId || ''; edCanSave = !!canSave; edSel = -1;
@@ -4236,7 +4247,9 @@ window.uiConfirm = function (message) {
   };
 
   function edRender() {
-    const box = $('edRows');
+    if (window.MV && MV._derive) edSung = MV._derive(MV._parse(edSerialize()), edWords);
+    const box = $('edRows'), keepTop = box.scrollTop;
+    requestAnimationFrame(() => { box.scrollTop = keepTop; });
     box.innerHTML = '';
     edLines.forEach((l, i) => {
       const row = document.createElement('div');
@@ -4265,8 +4278,10 @@ window.uiConfirm = function (message) {
         + '<button class="btn btn-ghost" style="padding:2px 8px" title="jump audio here" onclick="window.edJump(' + i + ')">&#9658;</button>'
         + '<button class="btn btn-ghost" style="padding:2px 6px" onclick="window.edNudge(' + i + ',-0.5)">−.5</button>'
         + '<button class="btn btn-ghost" style="padding:2px 6px" onclick="window.edNudge(' + i + ',0.5)">+.5</button>'
-        + '<span style="flex:1;color:' + (l.marker ? '#e0a952' : '#e8e8e8') + '" ondblclick="window.edEditText(' + i + ')">' + l.text.replace(/</g, '&lt;') + '</span>'
+        + '<input data-edx="' + i + '" value="' + l.text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '" title="Fix the words right here, then press Enter. Shift+Enter splits the line at the cursor" style="flex:1;min-width:120px;padding:6px 8px;background:transparent;border-color:transparent;color:' + (l.marker ? '#e0a952' : '#e8e8e8') + '">'
         + lineDur
+        + (!l.marker && edLow.some((x) => Math.abs(x - l.t) < 0.11) ? '<span style="color:#e0a952;font-size:12px;white-space:nowrap" title="Hard to hear, so this one is a best guess. Play it and see.">check me</span>' : '')
+        + (l.marker ? '' : '<button class="btn btn-ghost" style="padding:2px 6px" title="Split into two lines. Click in the words where you want the cut first; otherwise it cuts at the comma" onclick="window.edSplit(' + i + ')">&#9986;</button>')
         + (l.marker ? '<button class="btn btn-ghost" style="padding:2px 6px" title="insert another section marker at the midpoint (more photo slots for music videos)" onclick="window.edSplitSection(' + i + ')">÷ split</button>' : '<button class="btn btn-ghost" style="padding:2px 6px" title="merge with next line" onclick="window.edCombine(' + i + ')">⇩ merge</button>')
         + '<button class="btn btn-ghost" style="padding:2px 6px" title="remove" onclick="window.edRemove(' + i + ')">✕</button>'
         + (l.marker ? dur : '');
@@ -4311,16 +4326,34 @@ window.uiConfirm = function (message) {
     edRender();
     toast('Stripped ' + removedSections + ' section tag' + (removedSections === 1 ? '' : 's') + ', cleaned ' + cleanedLines + ' line' + (cleanedLines === 1 ? '' : 's') + (droppedEmpty ? ', dropped ' + droppedEmpty + ' now-empty line' + (droppedEmpty === 1 ? '' : 's') : ''));
   };
-  window.edEditText = function (i) {
-    const v = prompt('Edit line', edLines[i].text);
-    if (v !== null && v.trim()) { edPush(); edLines[i].text = v.trim(); edLines[i].marker = /^\[.*\]$/.test(v.trim()); edRender(); }
+  window.edEditText = function (i, v) {
+    v = String(v || '').trim();
+    if (!v || !edLines[i] || v === edLines[i].text) return edRender();
+    edPush(); edLines[i].text = v; edLines[i].marker = /^\[.*\]$/.test(v); edRender();
   };
-  window.edAddLine = function () {
+  // cut a line in two at the cursor (else the comma); the second half starts when it's really sung
+  window.edSplit = function (i, pos) {
+    const l = edLines[i]; if (!l || l.marker) return;
+    const n = edLines.slice(i + 1).find((x) => x.t > l.t);
+    const q = MV.splitLine(l.text, pos != null ? pos : edCaret.i === i ? edCaret.pos : 0, l.t, n ? n.t : l.t + 6, edWords);
+    edCaret = { i: -1, pos: 0 };
+    if (!q) return toast('That line is only one word', true);
+    edPush(); l.text = q[0]; edLines.splice(i + 1, 0, { t: q[2], text: q[1], marker: false }); edSel = i + 1; edRender();
+  };
+  ['keyup', 'click', 'focusout'].forEach((k) => $('edRows').addEventListener(k, (e) => { if (e.target.dataset.edx != null) edCaret = { i: +e.target.dataset.edx, pos: e.target.selectionStart }; }));
+  $('edRows').addEventListener('change', (e) => { if (e.target.dataset.edx != null) window.edEditText(+e.target.dataset.edx, e.target.value); });
+  $('edRows').addEventListener('keydown', (e) => {
+    if (e.target.dataset.edx == null) return;
+    if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); e.stopPropagation(); const i = +e.target.dataset.edx, pos = e.target.selectionStart; if (e.target.value.trim()) edLines[i].text = e.target.value; window.edSplit(i, pos); }
+  });
+  window.edAddLine = function () { // lands at the playhead, in time order, ready to type
     edPush();
-    const t = $('edAudio').currentTime || 0;
-    const at = edSel >= 0 ? edSel + 1 : edLines.length;
-    edLines.splice(at, 0, { t: Math.round(t * 10) / 10, text: 'New line', marker: false });
+    const t = Math.round(($('edAudio').currentTime || 0) * 10) / 10;
+    let at = edLines.findIndex((l) => l.t > t && !/^\[start\]$/i.test(l.text));
+    if (at < 0) { at = edLines.findIndex((l) => /^\[end\]$/i.test(l.text)); if (at < 0) at = edLines.length; }
+    edLines.splice(at, 0, { t: t, text: 'New line', marker: false });
     edSel = at; edRender();
+    const inp = document.querySelector('#edRows [data-edx="' + at + '"]'); if (inp) { inp.focus(); inp.select(); }
   };
   window.edSplitSection = function (i) {
     // insert a sibling marker halfway between this marker and the next event,
@@ -4383,6 +4416,12 @@ window.uiConfirm = function (message) {
   }
   document.addEventListener('focusin', edKeysLight); document.addEventListener('focusout', () => setTimeout(edKeysLight, 0));
   $('edAudio').addEventListener('focus', function () { this.blur(); });
+  setInterval(function () { // the words light up as they're sung, so a bad one is easy to spot
+    const au = $('edAudio'), box = $('edNow'); if (!au || !edSung.length || $('lyrEditor').classList.contains('hidden') || $('view-lyrics').classList.contains('hidden')) return;
+    const t = au.currentTime || 0; let L = null; for (const x of edSung) { if (x.start <= t) L = x; else break; } if (L && t >= L.end) L = null;
+    const n = L ? L.words.filter((w) => !w.br && w.at <= t).length : 0, key = L ? L.key + n : ''; if (box.dataset.k === key) return; box.dataset.k = key; let k = 0;
+    box.innerHTML = L ? '<div>' + L.words.map((w) => (w.br ? '<br>' : '<span' + (k++ < n ? ' style="color:#f2ede3"' : '') + '>' + w.w.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</span> ')).join('') + '</div>' : '';
+  }, 50);
   function edDeckTop() { const h = document.querySelector('header'); edDeck.style.top = (h && getComputedStyle(h).position === 'sticky' ? h.offsetHeight : 0) + 'px'; }
   edDeckTop(); window.addEventListener('resize', edDeckTop);
   $('edRows').addEventListener('click', function (e) { if (!e.target.closest('input')) { const ae = document.activeElement; if (ae && ae !== document.body) ae.blur(); } });
@@ -6282,7 +6321,7 @@ window.uiConfirm = function (message) {
 
   // helpers for make-video.js (separate file, can't see inside this closure)
   window.HTRBridge = { gh: gh, OWNER: OWNER, REPO: REPO, b64decode: b64decode, b64encode: b64encode, toast: toast,
-    audioOf: audioOf, commitFile: lyrCommitFile, getArtists: () => artists };
+    audioOf: audioOf, alignSong: alignSong, lyricsOf: lyricsOf, commitFile: lyrCommitFile, getArtists: () => artists };
 
   const saved = localStorage.getItem(PAT_KEY);
   if (saved) {
@@ -6293,7 +6332,7 @@ window.uiConfirm = function (message) {
 </script>
 
 <script src="visualizer.js?v=20261227-screens"></script>
-<script src="make-video.js?v=20261227-screens"></script>
+<script src="make-video.js?v=20261227-story"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20260927-auto"></script>

@@ -33,12 +33,16 @@
     upper: true, ori: 'h', vRows: 1, align: 'center', posX: 50, posY: 80, offset: 0, maxHold: 10,
     crossfade: 1, transition: 'dissolve', endFade: 4, endHold: 2, introHold: 0, kenburns: true, linePos: {}, lineSize: {}, stress: {}, lineStyle: {},
     logoPos: 'br', logoSize: 10, logoOpacity: 100,
+    cv: false, cvIn: 2.5, cvX: 2, cvLogo: true, cvLogoLen: 4, // album art opens and closes the video
     viz: false
   };
   Object.keys(Z.DEF).forEach((k) => { if (!(k in DEF)) DEF[k] = Z.DEF[k]; });
   const SLIDERS = {
     crossfade: ['Transition length', 0, 4, 0.1, (v) => v.toFixed(1) + 's'],
     endFade: ['End card fades in over the last', 1, 12, 0.5, (v) => v + 's'],
+    cvIn: ['Album art fades in over', 0, 6, 0.5, (v) => (v ? v + 's' : 'already up')],
+    cvX: ['Dissolve length', 0.5, 5, 0.5, (v) => v + 's'],
+    cvLogoLen: ['HTR logo at the end', 2, 8, 0.5, (v) => v + 's'],
     endHold: ['Extra time after the song ends', 0, 10, 0.5, (v) => v + 's'],
     introHold: ['Time before the song starts', 0, 10, 0.5, (v) => v + 's'],
     size: ['Caption size', 2.5, 14, 0.1, (v) => v.toFixed(1)],
@@ -87,7 +91,7 @@
 
   // ---------- state ----------
   const S = {
-    songs: null, song: null, lines: [], total: 0, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null },
+    songs: null, song: null, lines: [], total: 0, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null,
     fmt: '16', move: 'all', pick: -1, shown: -1, dir: null, dirFiles: [], lyricsOn: true, out: '16', rec: null, dirty: false,
     hits: [], block: null, drag: null, seeking: false, audioName: '', ev: [], sel: null, tsDirty: false, tsHist: [], hooks: []
   };
@@ -108,7 +112,25 @@
     return ev.sort((a, b) => a.t - b.t);
   }
   function buildLines(text) { return deriveLines(parseEvents(text)); }
-  function deriveLines(ev) {
+  // ---- when each word is really sung (data/lyrics/<song>-words.json, from the aligner), matched to the lines by the words
+  // themselves, so splitting, merging, nudging or fixing a line keeps its real word times.
+  const wkey = (w) => String(w || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
+  function flatWords(js) { const f = []; ((js && js.lines) || []).forEach((L) => (L.words || []).forEach((w) => { const k = wkey(w[0]); if (k) f.push({ k: k, t: +w[1], e: +w[2] }); })); return f.length ? f : null; }
+  function wordTimes(toks, t, flat) { // -> [{t,e}] for each word, or null when this line isn't in the aligner's list
+    const ks = toks.map(wkey), n = ks.length; if (!flat || !n) return null;
+    let best = null;
+    for (let i = 0; i + n <= flat.length; i++) {
+      const away = Math.abs(flat[i].t - t); if (away > 6) continue;
+      let hit = 0; for (let j = 0; j < n; j++) if (flat[i + j].k === ks[j] || !ks[j]) hit++;
+      if (hit < Math.max(1, Math.ceil(n * 0.7))) continue;
+      const sc = away + (n - hit) * 1.5; if (!best || sc < best.sc) best = { sc: sc, i: i };
+    }
+    if (!best) return null;
+    const run = flat.slice(best.i, best.i + n), off = t - run[0].t, sh = Math.abs(off) > 0.6 ? off : 0; // a big move is a re-time: the words come along
+    return run.map((w, j) => ({ t: j ? Math.max(t, w.t + sh) : t, e: Math.max(t, w.e + sh) }));
+  }
+  function deriveLines(ev, flat) {
+    flat = flat === undefined ? S.flat : flat;
     ev = ev.slice().sort((a, b) => a.t - b.t);
     const seen = {}, out = [];
     ev.forEach((e, i) => {
@@ -120,9 +142,10 @@
       const toks = text.split(/\s+/).filter(Boolean);
       const real = toks.filter((w) => w !== '/' && w !== '|').length || 1;
       const gap = Math.min(((end - e.t) * 0.7) / real, 0.32);
+      const wt = wordTimes(toks.filter((w) => w !== '/' && w !== '|'), e.t, flat);
       let k = 0;
-      const words = toks.map((w) => (w === '/' || w === '|') ? { br: true } : { w: w, at: e.t + (k++) * gap });
-      out.push({ key: e.text + '#' + seen[e.text], evId: e.id, start: e.t, end: end, text: text, words: words });
+      const words = toks.map((w) => { if (w === '/' || w === '|') return { br: true }; const j = k++; return { w: w, at: wt ? Math.min(wt[j].t, Math.max(e.t, end - 0.1)) : e.t + j * gap }; });
+      out.push({ key: e.text + '#' + seen[e.text], evId: e.id, start: e.t, end: end, text: text, words: words, sung: wt ? Math.min(end, wt[wt.length - 1].e) : null });
     });
     return out;
   }
@@ -154,8 +177,8 @@
       v.src = it.url; v._u = it.url; it.el = v;
     } else {
       const im = new Image(); im.crossOrigin = 'anonymous';
-      im.onload = () => { it.ready = true; it.thumb = snapThumb(im); renderBg(); renderEnd(); };
-      im.onerror = () => { it.err = true; renderBg(); renderEnd(); };
+      im.onload = () => { it.ready = true; it.thumb = snapThumb(im); renderBg(); renderEnd(); storyNote(); };
+      im.onerror = () => { it.err = true; renderBg(); renderEnd(); storyNote(); };
       im.src = it.url; im._u = it.url; it.el = im;
     }
   }
@@ -163,7 +186,7 @@
     const it = { name: x.name || nameOf(x.src || ''), src: x.src || null, kind: x.kind || kindOf(x.name || nameOf(x.src || '')), start: x.start == null ? null : +x.start, trimIn: x.trimIn ? +x.trimIn : 0, url: x.src ? dbx(x.src) : null };
     mount(it); return it;
   }
-  function allItems() { return [].concat(S.bg['16'], S.bg['9'], [S.end['16'], S.end['9'], S.logo['16'], S.logo['9']].filter(Boolean)); }
+  function allItems() { return [].concat(S.bg['16'], S.bg['9'], [S.cover['16'], S.cover['9'], S.end['16'], S.end['9'], S.logo['16'], S.logo['9']].filter(Boolean)); }
   // manual start times are pins; blanks spread evenly between them (same rule the old FFmpeg renderer used)
   function segsFor(list, total) {
     const n = list.length; if (!n || !total) return [];
@@ -219,6 +242,84 @@
     const ec = S.end[fmt]; if (!ec || !ec.el || !ec.ready || !S.total) return;
     const f = S.cfg.endFade, a = clamp((t - (S.total - f)) / f, 0, 1);
     if (a > 0) coverDraw(ctx, ec.el, W, H, a, 1);
+  }
+  // ---------- album art first, background under the lyrics, album art back at the end, then the logo ----------
+  // Everything is timed off the lyrics: the art is gone just before the first word and back as the last one ends.
+  function storyTimes() {
+    if (!S.cfg.cv || S.cfg.viz || !S.total || (S.rec && S.rec.names)) return null; // hooks are their own short clips
+    const c = S.cfg, L = S.lines, t0 = -(c.introHold || 0), o = { t0: t0 };
+    const first = L.length ? L[0].start - (c.offset || 0) : null, z = L.length ? L[L.length - 1] : null;
+    if (first != null && first - t0 >= 1.2) { // sung right away = no room for an opening
+      o.out1 = first - 0.2; o.out0 = Math.max(t0 + (o.out1 - t0) * 0.35, o.out1 - c.cvX);
+      o.fade = first - t0 < 5 ? 0 : Math.min(c.cvIn, (o.out0 - t0) * 0.6);
+    }
+    let last = z ? (z.sung != null ? z.sung + 0.3 : Math.min(z.end, z.start + c.maxHold)) - (c.offset || 0) : S.total - c.cvX - 3;
+    last = clamp(last, 0, S.total); o.back0 = last; o.back1 = last + c.cvX;
+    const lg = c.cvLogo && okImg2(AUTO.logo) ? c.cvLogoLen : 0;
+    o.need = clamp(o.back1 + 2.5 + lg - S.total, 0, 12);                 // extra seconds after the song so the ending isn't rushed
+    o.end = S.total + Math.max(c.endHold || 0, o.need); o.logo0 = lg ? o.end - lg : null; o.first = first; o.last = last;
+    return o;
+  }
+  const holdLen = () => { const o = storyTimes(); return Math.max(S.cfg.endHold || 0, o ? o.need : 0); };
+  const okImg2 = (i) => (i && (i.naturalWidth || i.width) ? i : null); // the trimmed logo is a canvas, not a picture
+  const elOk = (it) => (it && it.el && it.ready ? it.el : null);
+  const soft = {}; // a blurred, darker copy of the album art: the background when there isn't one
+  function softArt(el, W, H) {
+    const k = W + 'x' + H + (el.currentSrc || el.src); if (soft[W] && soft[W].k === k) return soft[W].c;
+    const c = document.createElement('canvas'); c.width = W / 4; c.height = H / 4; const x = c.getContext('2d');
+    x.filter = 'blur(' + Math.round(H / 60) + 'px)'; const m = 1.15, iw = el.naturalWidth || el.videoWidth, ih = el.naturalHeight || el.videoHeight, sc = Math.max(c.width / iw, c.height / ih) * m;
+    x.drawImage(el, (c.width - iw * sc) / 2, (c.height - ih * sc) / 2, iw * sc, ih * sc); x.filter = 'none'; x.fillStyle = 'rgba(0,0,0,0.38)'; x.fillRect(0, 0, c.width, c.height);
+    soft[W] = { k: k, c: c }; return c;
+  }
+  function drawCoverArt(ctx, fmt, W, H, a, zoom) {
+    const own = elOk(S.cover[fmt]); if (a <= 0) return;
+    if (own) return coverDraw(ctx, own, W, H, a, zoom);
+    const sq = okImg(AUTO.cover); if (!sq) return; // no wide or tall version: the square cover, over a soft copy of itself
+    ctx.globalAlpha = a; ctx.drawImage(softArt(sq, W, H), 0, 0, W, H);
+    const s = Math.min(W, H) * 0.84 * (1 + (zoom - 1) / 3); ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = s * 0.06; ctx.drawImage(sq, (W - s) / 2, (H - s) / 2, s, s); ctx.restore(); ctx.globalAlpha = 1;
+  }
+  function drawStoryBack(ctx, fmt, W, H) { // nothing under the lyrics yet? use the soft copy
+    if (!S.cfg.cv || S.cfg.viz || S.bg[fmt].length) return;
+    const el = elOk(S.cover[fmt]) || okImg(AUTO.cover); if (el) { ctx.globalAlpha = 1; ctx.drawImage(softArt(el, W, H), 0, 0, W, H); }
+  }
+  function drawStory(ctx, fmt, t, bgT, W, H, total) {
+    const o = storyTimes(); if (!o) return;
+    const zoom = S.cfg.kenburns ? 1 + 0.08 * clamp(bgT / Math.max(1, total || S.total), 0, 1) : 1; // same slow zoom as the background, so only the title dissolves
+    if (o.out1 != null && t < o.out1) {
+      drawCoverArt(ctx, fmt, W, H, clamp((o.out1 - t) / (o.out1 - o.out0), 0, 1), zoom);
+      if (o.fade > 0 && t < o.t0 + o.fade) { ctx.globalAlpha = 1 - clamp((t - o.t0) / o.fade, 0, 1); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    }
+    if (t > o.back0) drawCoverArt(ctx, fmt, W, H, clamp((t - o.back0) / (o.back1 - o.back0), 0, 1), zoom);
+    if (o.logo0 != null && t > o.logo0) {
+      const im = AUTO.logo, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, sc = Math.min(W * (W < H ? 0.75 : 0.42) / iw, H * 0.45 / ih);
+      ctx.globalAlpha = clamp(t - o.logo0, 0, 1); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = clamp((t - o.logo0 - 0.6) / 1.2, 0, 1); ctx.drawImage(im, (W - iw * sc) / 2, (H - ih * sc) / 2, iw * sc, ih * sc); ctx.globalAlpha = 1;
+    }
+  }
+  function storyNote() {
+    const e = $('mvCvNote'); if (!e) return; const o = storyTimes(), f = S.fmt === '16' ? '16:9' : '9:16', it = S.cover[S.fmt];
+    $('mvCvBox').classList.toggle('hidden', !S.cfg.cv); $('mvCv').checked = !!S.cfg.cv; $('mvCvLogo').checked = !!S.cfg.cvLogo;
+    $('mvCvName').innerHTML = it ? esc(it.name) + (!it.url ? ' <span class="mv-warn">(re-pick)</span>' : it.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">No ' + f + ' art picked, so it uses the square cover</span>';
+    $('mvCvClear').style.display = it ? '' : 'none';
+    e.textContent = !o ? '' : !S.lines.length ? 'Time the lyrics first and this lines itself up.' : (o.out1 != null ? 'Album art until ' + fmtT(o.out1) : 'Sung right away, so no opening art') + ' \u00b7 lyrics \u00b7 album art back at ' + fmtT(o.back0) + (o.logo0 != null ? ' \u00b7 logo at ' + fmtT(o.logo0) : '') + (o.need > (S.cfg.endHold || 0) ? ' \u00b7 runs ' + o.need.toFixed(1) + 's past the song so the ending has room' : '');
+  }
+  function addCover(f, link) {
+    let it; if (link) { if (/dropbox\.com\/scl\/fo\//i.test(link)) { toast('That\u2019s a Dropbox FOLDER link \u2014 right-click the file itself and copy its link', true); return false; } it = itemFrom({ src: link }); }
+    else { if (!f) return false; it = { name: f.name, src: null, kind: /^video\//.test(f.type) ? 'video' : 'image', start: null, url: URL.createObjectURL(f) }; mount(it); }
+    S.cover[S.fmt] = it; S.dirty = true; storyNote(); return true;
+  }
+  // pick the song's folder and the pictures land where they belong, going by their file names
+  async function folderFill() {
+    if (!S.song || !S.cfg.cv) return; const got = [];
+    for (const f of ['16', '9']) {
+      const shape = f === '16' ? /16\s?[x-]\s?9|1920x|wide|landscape/i : /9\s?[x-]\s?16|3\s?x\s?4|2\s?x\s?3|1080x1920|tall|portrait|vertical/i;
+      const pics = S.dirFiles.filter((x) => !AUDIO_EXT.test(x.name) && shape.test(x.name)), plain = /back\s?ground|[-_ ]bg[-_. ]|no.?text|no.?title|plain|blank|clean|cinemagraph/i;
+      const art = pics.find((x) => /cover|art/i.test(x.name) && !plain.test(x.name) && kindOf(x.name) === 'image'), back = pics.find((x) => plain.test(x.name));
+      const put = async (x) => { const it = { name: x.name, src: null, kind: kindOf(x.name), start: null, url: URL.createObjectURL(await x.get()) }; mount(it); got.push(x.name); return it; };
+      if (art && !S.cover[f]) S.cover[f] = await put(art);
+      if (back && !S.bg[f].length) S.bg[f].push(await put(back));
+    }
+    if (got.length) { S.dirty = true; renderBg(); storyNote(); toast('Put in place from the folder: ' + got.join(', ')); }
   }
   // covers a corner watermark (e.g. Gemini) with the artist's own logo, drawn on every frame, same spot throughout
   function drawLogo(ctx, fmt, W, H) {
@@ -466,8 +567,10 @@
       return;
     }
     drawBackground(ctx, fmt, bgT != null ? bgT : t, W, H, totalOverride);
+    drawStoryBack(ctx, fmt, W, H);
     drawEnd(ctx, fmt, t, W, H);
-    drawLogo(ctx, fmt, W, H);
+    drawStory(ctx, fmt, t, bgT != null ? bgT : t, W, H, totalOverride);
+    { const o = storyTimes(); if (!o || o.logo0 == null || t < o.logo0) drawLogo(ctx, fmt, W, H); }
     if (lyrics) drawLyrics(ctx, t + S.cfg.offset, W, H, record);
     else if (record) { S.hits = []; S.block = null; S.shown = lineAt(t + S.cfg.offset); }
   }
@@ -781,12 +884,14 @@
         <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button></div>
         <div id="mvLinesPane" class="mv-vid">
         <div class="mv-tsbar hidden" id="mvTsBar">
+          <button class="btn btn-blue mv-sm" id="mvTimeIt" title="Listens to the vocal and times every word">&#10024; Time it for me</button>
           <button class="btn btn-ghost mv-sm" id="mvAddLine" title="Add a new lyric line at the current playhead">+ Line at playhead</button>
           <button class="btn btn-ghost mv-sm" id="mvAddGap" title="Clear the screen at the current playhead (instrumental / breath)">+ Clear screen here</button>
           <button class="btn btn-ghost mv-sm" id="mvAddSec" title="Add a section marker at the playhead (e.g. [Chorus]) &mdash; the line before it clears here">+ Section here</button>
           <button class="btn btn-ghost mv-sm" id="mvTsUndo" title="Undo the last lyric edit (Ctrl+Z)">&#8630; Undo</button>
           <button class="btn btn-red mv-sm" id="mvTsSave" disabled>Lyrics saved</button>
         </div>
+        <div class="mv-dim" id="mvTimeMsg" style="margin:6px 2px 0;color:var(--warn)"></div>
         <div class="mv-dim" style="margin:6px 2px 0">Fix a line right here: edit the time or the words and press Enter. To re-time by ear, click the line, play, and press <b>Enter</b> the moment it’s sung (&#9201; does the same). Changes show in the preview immediately; <b>Save lyric changes</b> writes them to the song’s timestamps.</div>
         <div id="mvLines" class="mv-lines"></div>
         </div>
@@ -826,6 +931,18 @@
         <div class="card mv-card mv-vid">
           <h4><span class="n">1</span>Backgrounds</h4>
           ${seg('fmt', [['16', '16:9 &middot; YouTube'], ['9', '9:16 &middot; Shorts']])}
+          <label class="mv-chk" style="margin-top:8px"><input type="checkbox" id="mvCv"> <b>Album art opens and closes the video</b></label>
+          <div id="mvCvBox" class="hidden" style="border-left:3px solid var(--warn);padding:2px 0 4px 10px;margin-bottom:10px">
+            <div class="mv-dim">Album art first, then it dissolves to your background just before the first word. When the singing ends the art comes back, then the logo. It times itself from the lyrics.</div>
+            <span class="mv-lab">Album art, with the title</span>
+            <div id="mvCvName" style="font-size:13.5px;margin-bottom:4px"></div>
+            <div class="mv-row"><input id="mvCvLink" placeholder="Dropbox link&hellip;"><label class="btn btn-ghost mv-sm mv-file">Pick&hellip;<input type="file" id="mvCvFile" accept="image/*,video/*"></label><button class="btn btn-ghost mv-sm" id="mvCvClear" title="Take it out">&#10005;</button></div>
+            ${slider('cvIn')}${slider('cvX')}
+            <label class="mv-chk"><input type="checkbox" id="mvCvLogo"> Finish on the Hello Texas Records logo</label>
+            ${slider('cvLogoLen')}
+            <div class="mv-dim" id="mvCvNote" style="color:var(--warn)"></div>
+          </div>
+          <span class="mv-lab">Background under the lyrics (no title)</span>
           <div class="mv-dim">Each frame size has its own set. A video loops for its whole slot &mdash; one video = the whole song. Start times are optional (blank = auto).</div>
           <div id="mvBgList" class="mv-bglist"></div>
           <div class="mv-row"><input id="mvLink" placeholder="Paste a Dropbox link (video or image)"><button class="btn btn-ghost mv-sm" id="mvLinkAdd">Add</button></div>
@@ -1025,7 +1142,8 @@
     document.querySelectorAll('#view-mkvideo [data-sel]').forEach((e) => { const v = S.cfg[e.dataset.sel]; e.value = v === 'line' ? 'scope' : v; }); vzPalFill();
     if (S.cfg.viz) { if (S.cfg.vzTitleFont) ensureFont(S.cfg.vzTitleFont, 400); ensureFont(S.cfg.font, 400); ensureFont(S.cfg.font, 700); }
     const fl = $('mvFinalLen');
-    if (fl) fl.textContent = S.total ? ('Final video length: ' + fmtS((S.cfg.introHold || 0) + S.total + (S.cfg.endHold || 0)) + ' \u2014 song itself is ' + fmtS(S.total)) : '';
+    if (fl) fl.textContent = S.total ? ('Final video length: ' + fmtS(finalLen()) + ' \u2014 song itself is ' + fmtS(S.total)) : '';
+    storyNote();
     const k = tgtKey();
     document.querySelector('#view-mkvideo [data-show="size"]').previousElementSibling.textContent = (S.move === 'line' ? (k ? 'Caption size (this line)' : 'Caption size (pick a line)') : 'Caption size (all lines)');
   }
@@ -1033,7 +1151,7 @@
     S.fmt = f;
     const [W, H] = SIZES[f]; cv.width = W * PREVIEW_SCALE; cv.height = H * PREVIEW_SCALE;
     cv.classList.toggle('v', f === '9');
-    renderBg(); renderEnd(); renderLogo(); renderFolder();
+    renderBg(); renderEnd(); renderLogo(); renderFolder(); storyNote();
   }
 
   // ---------- lines list ----------
@@ -1056,6 +1174,7 @@
         + '<input class="mv-lx" data-evx="' + e.id + '" value="' + esc(e.text) + '" title="' + (e.marker ? 'Section / [gap] marker \u2014 the lyric before it clears here' : 'Lyric text \u2014 fix spelling or missing words, press Enter') + '">'
         + (own ? '<span class="mv-tag" title="This line has its own size/position">own look</span><button class="mv-ib" data-reset="' + i + '" title="Reset this line to the all-lines look">&#8634;</button>' : '')
         + (e.marker ? '' : '<button class="mv-ib" data-evclr="' + e.id + '" title="Clear the screen after this line (adds a [gap]; if the song is playing inside this line, it lands at the playhead)">&#8676;&#8677;</button>'
+          + '<button class="mv-ib" data-evsplit="' + e.id + '" title="Split into two lines. Click in the words where you want the cut first (or press Shift+Enter there); otherwise it cuts at the comma">&#9986;</button>'
           + '<button class="mv-ib" data-evmerge="' + e.id + '" title="Merge the next line into this one (it becomes a second row of this caption)">&#8681;</button>')
         + '<button class="mv-ib" data-evdel="' + e.id + '" title="Delete this line">&#10005;</button></div>';
     }).join('');
@@ -1105,6 +1224,39 @@
     if (n.marker) return toast('A ' + n.text + ' marker sits right after this line \u2014 delete it first if you really want them together', true);
     tsPush(); e.text = e.text + ' / ' + n.text; S.ev.splice(S.ev.indexOf(n), 1); S.sel = e.id; tsCommit();
     toast('Merged \u2014 the caption now shows two rows');
+  }
+  // split a caption in two. Where: the cursor if it's in the words, else a / or comma, else the middle. The second half starts when it's really sung.
+  function cutAt(text, caret) {
+    const sp = []; for (let i = 1; i < text.length - 1; i++) if (text[i] === ' ') sp.push(i); if (!sp.length) return -1;
+    if (caret > 0 && caret < text.length) return sp.reduce((a, b) => (Math.abs(b - caret) < Math.abs(a - caret) ? b : a));
+    const sl = text.indexOf(' / '); if (sl > 0) return sl;
+    const mid = text.length / 2, near = (l) => l.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a)), cm = sp.filter((i) => /[,;:.!?\u2014-]/.test(text[i - 1])); return near(cm.length ? cm : sp);
+  }
+  function splitLine(text, caret, t, end, flat) { // -> [first, second, when the second starts]
+    const i = cutAt(text, caret); if (i < 0) return null;
+    const a = text.slice(0, i).replace(/[\s/]+$/, ''), b = text.slice(i).replace(/^[\s/]+/, ''), real = (x) => x.split(/\s+/).filter((w) => w && w !== '/' && w !== '|'); if (!a || !b) return null;
+    const wt = wordTimes(real(a).concat(real(b)), t, flat); let at = wt ? wt[real(a).length].t : t + Math.min(end - t, 8) * (a.length / text.length);
+    at = Math.round(clamp(at, t + 0.1, Math.max(t + 0.1, end - 0.1)) * 10) / 10; return [a, b, at];
+  }
+  let caretAt = { id: 0, pos: 0 };
+  function evSplit(id) {
+    const e = evById(id); if (!e || e.marker) return; const n = S.ev.slice().sort((a, b) => a.t - b.t).find((x) => x.t > e.t);
+    const q = splitLine(e.text, caretAt.id === +id ? caretAt.pos : 0, e.t, n ? n.t : e.t + 6, S.flat); caretAt = { id: 0, pos: 0 };
+    if (!q) return toast('That line is only one word', true);
+    tsPush(); e.text = q[0]; const x = { id: ++_uid, t: q[2], text: q[1], marker: false }; S.ev.push(x); S.sel = x.id; tsCommit();
+  }
+  // "Time it for me": hand the words to the aligner, then load what comes back
+  async function timeIt() {
+    if (!S.song) return toast('Pick a song first', true); if (!B().alignSong) return;
+    if (S.ev.length && !confirm('Time these lyrics again from the audio? What\u2019s here now gets replaced when it\u2019s done (Undo brings it back).')) return;
+    const song = S.song, mine = S.lines.map((L) => L.text).join('\n'), btn = $('mvTimeIt'); btn.disabled = true;
+    const say = (m) => { if (S.song === song) $('mvTimeMsg').textContent = m; };
+    try {
+      const words = mine || (await B().lyricsOf(song)); if (!words) { say(''); return toast('No lyrics saved for this song yet. Paste them in Lyrics / Timestamps first.', true); }
+      await B().alignSong(song, words, say); if (S.song !== song) return toast(song.title + ' is timed');
+      const before = S.ev.length ? { ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle } : null;
+      await loadTimestamps(); if (before) S.tsHist.push(JSON.stringify(before)); S.statusBits[0] = [true, S.lines.length + ' lyric lines, every word timed']; showStatus(); renderLines(); syncControls(); say(''); toast('Every word is timed. Press play and see.');
+    } catch (e) { say(''); toast('Timing didn\u2019t work: ' + e.message, true); } finally { btn.disabled = false; }
   }
   // end this caption early: add a [gap] after it (at the playhead if it's inside the line, else ~80% through)
   function evClearAfter(id) {
@@ -1181,7 +1333,7 @@
         + (b.kind === 'video' ? '<button class="mv-ib" data-bgalign="' + i + '" title="Line up this video\u2019s own audio with the song\u2019s start, more precisely than the 1-second start field"' + (b.trimIn ? ' style="color:var(--ok)"' : '') + '>' + (b.trimIn ? '\u2713 ' + b.trimIn.toFixed(2) + 's' : '\u21C6 Align') + '</button>' : '')
         + (i ? '<button class="mv-ib" data-bgup="' + i + '" title="Move up">&#8593;</button>' : '')
         + '<button class="mv-ib" data-bgrm="' + i + '" title="Remove">&#10005;</button></div>';
-    }).join('') : '<div class="mv-dim">No ' + (S.fmt === '16' ? '16:9' : '9:16') + ' backgrounds yet \u2014 add your video or images below' + (S.dirFiles.length ? ', or click one in the folder list above' : '') + '.</div>';
+    }).join('') : '<div class="mv-dim">No ' + (S.fmt === '16' ? '16:9' : '9:16') + ' backgrounds yet \u2014 ' + (S.cfg.cv ? 'it will use a soft, blurred copy of the album art, or add your own below' : 'add your video or images below') + (S.dirFiles.length ? ', or click one in the folder list above' : '') + '.</div>';
   }
   function renderEnd() {
     const el = $('mvEndName'); if (!el) return;
@@ -1246,7 +1398,8 @@
   async function afterFolder() {
     S.dirFiles.sort((a, b) => a.name.localeCompare(b.name));
     for (const it of allItems()) if (!it.url) { const f = S.dirFiles.find((x) => x.name === it.name); if (f) { it.url = URL.createObjectURL(await f.get()); mount(it); } }
-    renderFolder(); renderBg(); renderEnd();
+    await folderFill();
+    renderFolder(); renderBg(); renderEnd(); storyNote();
     if (!S.dirFiles.length) toast('No audio, video or images found in that folder', true);
   }
   function renderFolder() {
@@ -1288,7 +1441,8 @@
   }
   async function loadTimestamps() {
     const b = B();
-    S.tsDirty = false; S.tsHist = []; S.sel = null;
+    S.tsDirty = false; S.tsHist = []; S.sel = null; S.flat = null;
+    try { S.flat = flatWords(JSON.parse(b.b64decode((await b.gh(P('data/lyrics/' + S.song.id + '-words.json?ref=main'))).content))); } catch (e) { /* timed by hand: words get spread across the line */ }
     try { const f = await b.gh(P('data/lyrics/' + S.song.id + '-timestamps.txt?ref=main')); S.ev = parseEvents(b.b64decode(f.content)); S.lines = deriveLines(S.ev); return true; }
     catch (e) { S.ev = []; S.lines = []; return false; }
   }
@@ -1298,7 +1452,7 @@
     const song = S.songs.find((s) => s.id === id); if (!song) return;
     const b = B();
     audio.pause(); allItems().forEach((it) => { if (it.el && it.el.pause) it.el.pause(); });
-    Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, dirty: false, total: 0, hooks: [] });
+    Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, dirty: false, total: 0, hooks: [] });
     H.sel = null; H.play = null; H.baseKey = ''; H.v0 = 0; H.v1 = 0;
     $('mvSongName').textContent = '\u2014 ' + song.title;
     const src = dbx(b.audioOf(song));
@@ -1308,18 +1462,18 @@
     let look = {}; try { look = Z.lookFor(AUTO.looks || await loadLooks(), song.artistId, song.album, '', song.id); } catch (e) { /* offline: house look */ }
     const own = ((AUTO.looks || {}).songs || {})[song.id];
     if (S.looksMode) S.cfg = Object.assign(S.cfg, clone(Object.keys(look).length ? look : Object.assign({}, Z.PRESETS['Texas Night'], { vzArt: 'square' })), { viz: true }); // what the player would show today
-    else if (Object.keys(look).length) S.cfg = Object.assign(S.cfg, clone(look), { viz: true });
+    else if (Object.keys(look).length) S.cfg = Object.assign(S.cfg, clone(look)); // the look is loaded and ready, but a new video starts as a lyric video
     const hasTs = await loadTimestamps();
-    bits.push(hasTs ? [true, S.lines.length + ' lyric lines'] : [false, 'no saved timestamps yet']);
+    bits.push(hasTs ? [true, S.lines.length + ' lyric lines' + (S.flat ? ', every word timed' : '')] : [false, 'no saved timestamps yet']);
     bits.push(src ? [true, 'audio'] : [false, 'no MP3 link on this song \u2014 pick its folder and click the MP3']);
     try {
       const f = await b.gh(P('data/video-projects/' + song.id + '.json?ref=main'));
       const p = JSON.parse(b.b64decode(f.content));
       if (!S.looksMode) { S.cfg = Object.assign(clone(DEF), clone(look), p.cfg || {}); if (own && S.cfg.viz) Object.assign(S.cfg, clone(own)); }
-      ['16', '9'].forEach((k) => { S.bg[k] = ((p.bg && p.bg[k]) || []).map(itemFrom); S.end[k] = p.end && p.end[k] ? itemFrom(p.end[k]) : null; S.logo[k] = p.logo && p.logo[k] ? itemFrom(p.logo[k]) : null; });
+      ['16', '9'].forEach((k) => { S.bg[k] = ((p.bg && p.bg[k]) || []).map(itemFrom); S.end[k] = p.end && p.end[k] ? itemFrom(p.end[k]) : null; S.logo[k] = p.logo && p.logo[k] ? itemFrom(p.logo[k]) : null; S.cover[k] = p.cover && p.cover[k] ? itemFrom(p.cover[k]) : null; });
       S.hooks = (Array.isArray(p.hooks) ? p.hooks : []).filter((h) => h && HK[h.type]).map((h) => Object.assign({ id: ++_uid, on: true }, h));
       bits.push([true, 'saved video setup loaded']);
-    } catch (e) { bits.push([true, 'new video setup']); }
+    } catch (e) { bits.push([true, 'new video setup']); if (!S.looksMode) S.cfg.cv = true; }
     S.statusBits = bits; showStatus();
     if (S.dirFiles.length) await afterFolder();
     renderLines(); renderBg(); renderEnd(); renderLogo(); syncControls();
@@ -1331,7 +1485,7 @@
     const pack = (it) => (it ? { name: it.name, src: it.src || null, kind: it.kind, start: it.start == null ? null : Math.round(it.start * 10) / 10, trimIn: it.trimIn ? Math.round(it.trimIn * 100) / 100 : 0 } : null);
     const data = { version: 1, song: S.song.id, updated: new Date().toISOString(), cfg: S.cfg,
       bg: { '16': S.bg['16'].map(pack), '9': S.bg['9'].map(pack) }, end: { '16': pack(S.end['16']), '9': pack(S.end['9']) },
-      logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) },
+      logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) }, cover: { '16': pack(S.cover['16']), '9': pack(S.cover['9']) },
       hooks: S.hooks.map((h) => ({ type: h.type, start: h.start, len: h.len, n: h.n, on: h.on !== false, done: h.done || null })) };
     if (S.tsDirty && !(await saveTimestamps(true))) return;
     try {
@@ -1444,7 +1598,7 @@
   // video-relative clock: 0 at the moment recording actually began, independent of when the song itself starts playing (intro hold)
   function recVideoElapsed() { const R = S.rec; return R && R.videoStart != null ? Math.max(0, AC.currentTime - R.videoStart) : 0; }
   // total length of the exported video: intro hold + the song itself + end hold
-  function finalLen() { return (S.cfg.introHold || 0) + (S.total || 0) + (S.cfg.endHold || 0); }
+  function finalLen() { return (S.cfg.introHold || 0) + (S.total || 0) + holdLen(); }
   function togglePlay() {
     if (S.rec) return;
     if (!audio.src) return toast('No audio for this song yet', true);
@@ -1462,11 +1616,11 @@
     if (!audio.src) return toast('No audio \u2014 add the MP3 link in Song Catalog, or pick the song folder and click the MP3', true);
     if (S.lyricsOn && !S.lines.length) return toast('No saved timestamps \u2014 stamp the lyrics first (or choose No lyrics)', true);
     const fmts = O.fmts || (S.out === 'both' ? ['16', '9'] : [S.out]);
-    const used = [].concat.apply([], fmts.map((f) => S.bg[f].concat(S.end[f] ? [S.end[f]] : [])));
+    const used = [].concat.apply([], fmts.map((f) => S.bg[f].concat(S.end[f] ? [S.end[f]] : [], S.cfg.cv && S.cover[f] ? [S.cover[f]] : [])));
     const broken = used.filter((it) => !it.url || it.err);
     if (broken.length) return toast('Fix these backgrounds first: ' + broken.map((b) => b.name).join(', '), true);
     if (used.some((it) => !it.ready)) return toast('Backgrounds are still loading \u2014 give it a few seconds', true);
-    const empty = fmts.filter((f) => !S.bg[f].length && !(S.cfg.viz && okImg(AUTO.cover))); // the Visualizer uses the song cover
+    const empty = fmts.filter((f) => !S.bg[f].length && !((S.cfg.viz || S.cfg.cv) && (okImg(AUTO.cover) || elOk(S.cover[f])))); // the Visualizer uses the song cover
     if (empty.length && !O.quiet && !confirm('No backgrounds for ' + empty.map((f) => (f === '16' ? '16:9' : '9:16')).join(' & ') + ' \u2014 that video will be black behind the lyrics. Keep going?')) return;
     const mime = pickMime(); if (!mime) return toast('This browser can\u2019t record video \u2014 use Chrome or Edge', true);
     ensureGraph(); await AC.resume();
@@ -1479,7 +1633,7 @@
     if (from) limit = Math.min(limit || songBuf.duration, songBuf.duration - from);
     const isFullRender = !limit && !from;
     const introH = isFullRender ? (S.cfg.introHold || 0) : 0;
-    const preTotal = isFullRender ? (introH + S.total + (S.cfg.endHold || 0)) : undefined;
+    const preTotal = isFullRender ? (introH + S.total + holdLen()) : undefined;
     const seekingVids = syncVideos(fmts, isFullRender ? 0 : from, false, preTotal) || [];
     // Wait for real confirmation the background video(s) actually landed on frame 0 before we start capturing \u2014
     // a fixed delay isn't reliable (seeking a long video can take longer, especially right after it was scrubbed
@@ -1507,7 +1661,7 @@
     });
     S.rec = { list: list, lyrics: S.lyricsOn, ext: ext, mime: mime, limit: limit || 0, hidden: false, t0: null,
       from: from, names: O.names || null, sub: O.sub || '', label: O.label || '', fade: !!O.fade };
-    S.rec.hold = isFullRender ? (S.cfg.endHold || 0) : 0;
+    S.rec.hold = isFullRender ? holdLen() : 0;
     S.rec.intro = introH;
     S.rec.full = isFullRender;
     const node = AC.createBufferSource(); node.buffer = songBuf;
@@ -2012,7 +2166,7 @@
     const fmts = ['16', '9'].filter((f) => $(f === '16' ? 'hk16' : 'hk9').checked);
     if (!list.length) return toast('Tick at least one hook to make', true);
     if (!fmts.length) return toast('Pick 16:9, 9:16 or both', true);
-    const empty = fmts.filter((f) => !S.bg[f].length && !(S.cfg.viz && okImg(AUTO.cover))); // the Visualizer uses the song cover
+    const empty = fmts.filter((f) => !S.bg[f].length && !((S.cfg.viz || S.cfg.cv) && (okImg(AUTO.cover) || elOk(S.cover[f])))); // the Visualizer uses the song cover
     if (empty.length && !confirm('No backgrounds for ' + empty.map((f) => (f === '16' ? '16:9' : '9:16')).join(' & ') + ' — those hooks will be black behind the lyrics. Keep going?')) return;
     if (!S.dir && !confirm('No song folder picked, so all ' + list.length * fmts.length + ' files will download one at a time.\n\nTip: Cancel, click “Pick song folder” at the top, and they’ll save into a Hooks folder inside it. Download anyway?')) return;
     const secs = list.reduce((a, h) => a + h.len, 0);
@@ -2061,7 +2215,7 @@
     $('mvPP').onclick = togglePlay;
     audio.addEventListener('play', () => { $('mvPP').innerHTML = '&#10074;&#10074;'; });
     audio.addEventListener('pause', () => { $('mvPP').innerHTML = '&#9654;'; });
-    audio.addEventListener('loadedmetadata', () => { S.total = audio.duration || 0; });
+    audio.addEventListener('loadedmetadata', () => { S.total = audio.duration || 0; storyNote(); });
     audio.addEventListener('ended', () => { if (S.rec) finishRender(); });
     audio.addEventListener('error', () => { if (audio.src) toast('Couldn\u2019t load the song audio \u2014 check the MP3 link in Song Catalog', true); });
     const seek = $('mvSeek');
@@ -2115,6 +2269,7 @@
       const nd = e.target.closest('[data-evn]'); if (nd) { const [id, d] = nd.dataset.evn.split(','); const ev = evById(id); if (ev) evSetTime(id, ev.t + +d); return; }
       const dl = e.target.closest('[data-evdel]'); if (dl) { evDel(dl.dataset.evdel); return; }
       const mg = e.target.closest('[data-evmerge]'); if (mg) { evMerge(mg.dataset.evmerge); return; }
+      const sx = e.target.closest('[data-evsplit]'); if (sx) { evSplit(+sx.dataset.evsplit); return; }
       const cl = e.target.closest('[data-evclr]'); if (cl) { evClearAfter(cl.dataset.evclr); return; }
       if (ln && !e.target.closest('input')) {
         S.sel = +ln.dataset.ev;
@@ -2166,14 +2321,22 @@
     $('mvEndClear').onclick = () => { S.end[S.fmt] = null; S.dirty = true; renderEnd(); };
     $('mvLogoLink').onchange = function () { if (addLogoLink(this.value)) this.value = ''; };
     $('mvLogoFile').onchange = function () { addLogoFile(this.files[0]); this.value = ''; };
+    $('mvCv').onchange = function () { S.cfg.cv = this.checked; S.dirty = true; if (this.checked) folderFill(); syncControls(); renderBg(); };
+    $('mvCvLogo').onchange = function () { S.cfg.cvLogo = this.checked; S.dirty = true; syncControls(); };
+    $('mvCvLink').onchange = function () { if (addCover(null, this.value.trim())) this.value = ''; };
+    $('mvCvFile').onchange = function () { addCover(this.files[0]); this.value = ''; };
+    $('mvCvClear').onclick = () => { S.cover[S.fmt] = null; S.dirty = true; storyNote(); };
     $('mvLogoClear').onclick = () => { S.logo[S.fmt] = null; S.dirty = true; renderLogo(); };
     $('mvSave').onclick = saveSetup;
     $('mvAddLine').onclick = () => evAdd('New line');
+    $('mvTimeIt').onclick = timeIt;
+    ['keyup', 'click', 'focusout'].forEach((k) => $('mvLines').addEventListener(k, (e) => { if (e.target.dataset.evx) caretAt = { id: +e.target.dataset.evx, pos: e.target.selectionStart }; }));
     $('mvAddGap').onclick = () => evAdd('[gap]');
     $('mvAddSec').onclick = evAddSection;
     $('mvTsUndo').onclick = tsUndo;
     $('mvTsSave').onclick = () => saveTimestamps(false);
     $('mvLines').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.shiftKey && e.target.dataset.evx) { e.preventDefault(); e.stopPropagation(); const id = +e.target.dataset.evx, pos = e.target.selectionStart, ev = evById(id); if (ev && e.target.value.trim()) { ev.text = e.target.value; } caretAt = { id: id, pos: pos }; evSplit(id); return; }
       if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.stopPropagation(); e.target.blur(); }
       if (e.key === 'Escape' && e.target.matches('input')) { const ev = evById(e.target.dataset.evt || e.target.dataset.evx); if (ev) e.target.value = e.target.dataset.evt ? fmtT(ev.t) : ev.text; e.target.blur(); }
     });
@@ -2264,5 +2427,5 @@
     fillArtists();
   }
 
-  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize };
+  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame };
 })();
