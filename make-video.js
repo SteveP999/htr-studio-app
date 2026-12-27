@@ -751,7 +751,7 @@
   function tick() { requestAnimationFrame(tick); if (!clock) frame(); }
   function frame() {
     if (!built) return; if (S.sqShown !== AUTO.cover) { S.sqShown = AUTO.cover; renderBasics(); } wordsTick();
-    { const need = !!(S.song && (S.dirty || S.tsDirty)), b = $('mvSave'); if (b && S.needShown !== need) { S.needShown = need; b.classList.toggle('need', need); b.textContent = need ? '\u25cf Save video' : 'Save video'; } }
+    { const need = !!(S.song && (S.dirty || S.tsDirty)), b = $('mvSave'); if (b && S.needShown !== need) { S.needShown = need; b.classList.toggle('need', need); b.textContent = need ? '\u25cf Save my work' : 'Save my work'; } }
     const visible = !$('view-mkvideo').classList.contains('hidden');
     if (!visible && !S.rec) { if (!audio.paused) audio.pause(); return; }
     const R = S.rec;
@@ -1059,7 +1059,7 @@
       <div id="mvStatus" class="mv-status mv-vid"></div>
       <div class="save-bar mv-vid" style="margin-top:14px">
         <button class="btn btn-blue mv-sm" id="mvFolderBtn">&#128193; Pick song folder</button>
-        <select id="mvSaved" title="Open a video you saved before" style="width:auto;max-width:260px;padding:8px 10px;font-size:13px"><option value="">Saved videos…</option></select>
+        <select id="mvSaved" title="Open a project you saved before" style="width:auto;max-width:260px;padding:8px 10px;font-size:13px"><option value="">Saved projects…</option></select>
         <button class="btn btn-ghost mv-sm" id="mvReload" title="Pull the latest saved timestamps">&#8635; Reload timestamps</button>
         <button class="btn btn-ghost mv-sm" id="mvEditTs">Edit timestamps</button>
         <span class="mv-dim" id="mvFolderName">Optional: pick the song's folder to click-add its video / images / MP3 &mdash; finished videos save back into it.</span>
@@ -1081,7 +1081,7 @@
         <div class="mv-row mv-lkonly"><button class="btn btn-ghost mv-sm" data-lkfmt="16">TV / computer</button><button class="btn btn-ghost mv-sm" data-lkfmt="9">Phone</button></div>
         <div class="mv-grip mv-vid" id="mvGrip" title="Drag to make the picture bigger or smaller"></div>
         <div class="mv-work">
-        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button><span style="flex:1"></span><span class="mv-dim" id="mvSaveMsg" style="align-self:center"></span><button class="btn mv-sm mv-savebtn" id="mvSave" title="Saves everything for this song: pictures, fonts, colors, timing and hooks. Pick the song later and it all comes back.">Save video</button></div>
+        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button><span style="flex:1"></span><span class="mv-dim" id="mvSaveMsg" style="align-self:center"></span><button class="btn mv-sm mv-savebtn" id="mvSave" title="Saves the project for this song: pictures, fonts, colors, timing and hooks, so you can come back and change it. It doesn\u2019t make the video file; Make Video does that.">Save my work</button></div>
         <div id="mvLinesPane" class="mv-vid">
         <div class="mv-tsbar hidden" id="mvTsBar">
           <button class="btn btn-blue mv-sm" id="mvTimeIt" title="Listens to the vocal and times every word">&#10024; Time it for me</button>
@@ -1729,7 +1729,7 @@
   async function loadSaved() { try { SV = (await B().gh(P('data/video-projects?ref=main&cb=' + Date.now()))).map((f) => f.name.replace(/\.json$/, '')); } catch (e) { SV = []; } fillSaved(); }
   function fillSaved() {
     const L = SV.map((id) => S.songs.find((s) => s.id === id)).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title)), arts = (B().getArtists && B().getArtists()) || [];
-    $('mvSaved').innerHTML = '<option value="">Saved videos (' + L.length + ')\u2026</option>' + L.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.title + ' \u2014 ' + ((arts.find((a) => a.id === s.artistId) || {}).name || s.artistId)) + '</option>').join('');
+    $('mvSaved').innerHTML = '<option value="">Saved projects (' + L.length + ')\u2026</option>' + L.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.title + ' \u2014 ' + ((arts.find((a) => a.id === s.artistId) || {}).name || s.artistId)) + '</option>').join('');
   }
   async function pickSong(id) {
     if (S.rec || S.auto) { toast('Finish or cancel the render first', true); $('mvSong').value = S.song ? S.song.id : ''; return; }
@@ -1767,29 +1767,30 @@
     ensureCurrentFont(); lookNow();
     hkRenderList(); if (H.mode === 'hooks') { hkDraw(); hkAnalyze(); }
   }
+  // The setup goes first, then any new pictures, then the setup again with the pictures attached. Everything is taken from the
+  // song that was open when Save was hit, so an interruption or switching songs can't lose the work.
   async function saveSetup() {
-    if (!S.song) return toast('Pick a song first', true); const song = S.song;
-    if (S.saving) return; S.saving = true; const big = [], say = (m) => { $('mvSaveMsg').textContent = m; };
+    if (!S.song) return toast('Pick a song first', true);
+    if (S.saving) return toast('Still saving\u2026 one moment'); S.saving = true;
+    const song = S.song, id = song.id, big = [], say = (m) => { $('mvSaveMsg').textContent = m; }, here = () => S.song === song, btn = $('mvSave'); btn.disabled = true;
     const pack = (it) => (it ? { sec: it.sec || null, orig: it.orig || null, file: it.file || null, name: it.name, src: it.src || null, kind: it.kind, start: it.start == null ? null : Math.round(it.start * 10) / 10, trimIn: it.trimIn ? Math.round(it.trimIn * 100) / 100 : 0 } : null);
-    try { // the pictures and videos themselves first
-      $('mvSave').disabled = true;
-      for (const it of allItems()) if (!it.src && !it.file && it.url) { say('Saving ' + it.name + '\u2026'); try { if (!(await keepFile(it))) big.push(it.name + ' is too big to store'); } catch (e) { big.push(it.name + ' didn\u2019t upload (' + e.message + ')'); } }
-    } finally { $('mvSave').disabled = false; say(''); S.saving = false; }
-    if (S.song !== song) return;
-    S.lay[S.fmt] = clone(layGet());
-    const data = { version: 1, fmt: S.fmt, lay: S.lay, song: S.song.id, updated: new Date().toISOString(), cfg: S.cfg,
-      bg: { '16': S.bg['16'].map(pack), '9': S.bg['9'].map(pack) }, end: { '16': pack(S.end['16']), '9': pack(S.end['9']) },
-      logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) }, cover: { '16': pack(S.cover['16']), '9': pack(S.cover['9']) }, sq: pack(S.sq),
-      hooks: S.hooks.map((h) => ({ type: h.type, start: h.start, len: h.len, n: h.n, on: h.on !== false, done: h.done || null })) };
-    if (S.tsDirty && !(await saveTimestamps(true))) return;
+    const late = (pr, ms) => Promise.race([pr, new Promise((x, no) => setTimeout(() => no(new Error('it took too long')), ms))]);
     try {
-      $('mvSave').disabled = true;
-      await B().commitFile('data/video-projects/' + S.song.id + '.json', JSON.stringify(data, null, 2) + '\n', 'Video setup: ' + S.song.id);
-      S.dirty = false;
-      renderBg(); if (SV.indexOf(S.song.id) < 0) { SV.push(S.song.id); fillSaved(); }
-      toast(big.length ? 'Saved, except: ' + big.join('; ') + '. Pick the song folder next time and it reattaches by name' : 'Video saved. Pick this song any time and it all comes back', !!big.length);
-    } catch (e) { toast('Save failed: ' + e.message, true); }
-    $('mvSave').disabled = false;
+      S.lay[S.fmt] = clone(layGet());
+      const items = allItems(), fresh = items.filter((it) => !it.src && !it.file && it.url), pair = (o) => ({ '16': o['16'], '9': o['9'] });
+      const base = clone({ version: 1, fmt: S.fmt, lay: S.lay, song: id, cfg: S.cfg, hooks: S.hooks.map((h) => ({ type: h.type, start: h.start, len: h.len, n: h.n, on: h.on !== false, done: h.done || null })) });
+      const art = { bg: { '16': S.bg['16'].slice(), '9': S.bg['9'].slice() }, end: pair(S.end), logo: pair(S.logo), cover: pair(S.cover), sq: S.sq }, two = (o) => ({ '16': pack(o['16']), '9': pack(o['9']) });
+      const put = () => late(B().commitFile('data/video-projects/' + id + '.json', JSON.stringify(Object.assign({ updated: new Date().toISOString() }, base, { bg: { '16': art.bg['16'].map(pack), '9': art.bg['9'].map(pack) }, end: two(art.end), logo: two(art.logo), cover: two(art.cover), sq: pack(art.sq) }), null, 2) + '\n', 'Video setup: ' + id), 60000);
+      say('Saving\u2026'); if (S.tsDirty && !(await saveTimestamps(true))) return;
+      S.dirty = false; try { await put(); } catch (e) { if (here()) S.dirty = true; throw e; }
+      if (SV.indexOf(id) < 0) { SV.push(id); fillSaved(); }
+      let n = 0;
+      for (const it of fresh) { say('Saving picture ' + (++n) + ' of ' + fresh.length + '\u2026'); try { if (!(await late(keepFile(it), 180000))) big.push(it.name + ' is too big to store'); } catch (e) { big.push(it.name + ' didn\u2019t upload (' + e.message + ')'); } }
+      if (fresh.length) await put();
+      if (here()) renderBg();
+      toast(big.length ? 'Saved, except: ' + big.join('; ') + '. Hit Save again to retry' : 'Your work on \u201c' + song.title + '\u201d is saved. For the finished video file, click Make Video', !!big.length); if (big.length && here()) S.dirty = true;
+    } catch (e) { toast('Save failed: ' + e.message + '. Nothing on screen is lost, so try again', true); }
+    finally { S.saving = false; btn.disabled = false; say(''); }
   }
 
   // ---------- audio graph + render ----------
@@ -2727,7 +2728,7 @@
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); tsUndo(); }
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden && S.rec) S.rec.hidden = true; });
-    window.addEventListener('beforeunload', (e) => { if (S.rec || S.dirty || S.tsDirty) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', (e) => { if (S.rec || S.dirty || S.tsDirty || S.saving) { e.preventDefault(); e.returnValue = ''; } });
     renderLines();
   }
 
