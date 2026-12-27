@@ -2100,7 +2100,7 @@ window.uiConfirm = function (message) {
     const msg = $('smsg-'+songId);
     if (msg) msg.textContent = 'Uploading cover…';
     try {
-      const b64 = await new Promise((res,rej) => { const r=new FileReader(); r.onload=()=>res(r.result.split(',')[1]); r.onerror=rej; r.readAsDataURL(file); });
+      const b64 = await fileToBase64(file);
       const artist = artists.find(x => x.id === artistId);
       const repoName = artist.githubRepo.replace(/^.*\//,'');
       const fname = file.name.toLowerCase().replace(/\s+/g,'-');
@@ -2221,7 +2221,7 @@ window.uiConfirm = function (message) {
   window.artUploadAlbumCover = async function(file, albumName, artistId, albSlug) {
     if (!file) return;
     try {
-      const b64 = await new Promise((res,rej) => { const r=new FileReader(); r.onload=()=>res(r.result.split(',')[1]); r.onerror=rej; r.readAsDataURL(file); });
+      const b64 = await fileToBase64(file);
       const artist = artists.find(x => x.id === artistId);
       const repoName = artist.githubRepo.replace(/^.*\//,'');
       const fname = file.name.toLowerCase().replace(/\s+/g,'-');
@@ -2758,14 +2758,25 @@ window.uiConfirm = function (message) {
     return url;
   }
 
+  // Pictures are read the moment they are picked and kept, so moving, renaming or saving over the file
+  // before hitting Save no longer matters. A file that can't be read says so in plain words.
+  const heldFiles = new WeakMap();
   function fileToBase64(file) {
-    return new Promise((resolve, reject) => {
+    if (heldFiles.has(file)) return heldFiles.get(file);
+    const p = new Promise((resolve, reject) => {
       const r = new FileReader();
       r.onload = () => resolve(String(r.result).split(',')[1]);
-      r.onerror = reject;
+      r.onerror = () => reject(new Error('Can\u2019t open the picture "' + file.name + '". It was moved, renamed or changed after you picked it, or it hasn\u2019t finished downloading from Dropbox. Pick it again.'));
       r.readAsDataURL(file);
     });
+    heldFiles.set(file, p);
+    p.catch(() => heldFiles.delete(file));
+    return p;
   }
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t && t.type === 'file') [...(t.files || [])].forEach((f) => { if (/^image\//.test(f.type) && f.size < 30e6) fileToBase64(f).catch((x) => toast(x.message, true)); });
+  }, true);
 
   async function putFile(repoFull, path, b64content, message) {
     let sha;
@@ -5821,8 +5832,8 @@ window.uiConfirm = function (message) {
      'bmiAddSuno','bmiAddSunoDate','bmiAddSunoLink','bmiAddLyrics'].forEach(id => {
       const el = $(id); if(el) el.value = '';
     });
-    $('bmiAddUniq').value = 'X';
-    $('bmiAddRadio').value = 'R';
+    $('bmiAddUniq').value = 'REG';
+    $('bmiAddRadio').value = 'RAD';
     $('bmiAddWriter').value = 'P';
     if ($('bmiAddIsLatest')) $('bmiAddIsLatest').checked = true;
     if ($('bmiAddNeedsWav')) $('bmiAddNeedsWav').checked = false;
@@ -5875,7 +5886,7 @@ window.uiConfirm = function (message) {
   }
 
   async function bmiUploadImage(file, repoName, filename) {
-    const b64 = await new Promise((res,rej) => { const r=new FileReader(); r.onload=()=>res(r.result.split(',')[1]); r.onerror=rej; r.readAsDataURL(file); });
+    const b64 = await fileToBase64(file);
     const path = 'images/covers/' + filename;
     let sha = null;
     try { const ex = await gh('/repos/SteveP999/'+repoName+'/contents/'+path); sha = ex.sha; } catch(e) {}
@@ -5996,7 +6007,7 @@ window.uiConfirm = function (message) {
         youtubeUrl: '',
         featured: $('bmiAddIsLatest')?.checked || false,
         explicit: false,
-        includeOnRadio: ['R','I'].includes($('bmiAddRadio').value.toUpperCase()),
+        includeOnRadio: ['RAD','INS'].includes($('bmiAddRadio').value.toUpperCase()),
         includeOnHomepage: $('bmiAddIsLatest')?.checked || false,
         isLatest: $('bmiAddIsLatest')?.checked || false,
         needsWav: $('bmiAddNeedsWav')?.checked || false,
@@ -6068,7 +6079,7 @@ window.uiConfirm = function (message) {
       msg.textContent = '✓ Saved! Site will update in ~1 minute.'; msg.style.color='var(--ok)';
       setTimeout(() => { window.bmiAddClose(); window.loadBmi(true); }, 2000);
     } catch(e) {
-      msg.textContent = '✗ '+e.message; msg.style.color='var(--err)';
+      msg.textContent = '✗ '+((e && e.message) || 'Something went wrong and the browser didn\u2019t say what. Try again.'); msg.style.color='var(--err)';
     }
   };
 
