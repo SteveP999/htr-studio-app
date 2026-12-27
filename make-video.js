@@ -33,7 +33,7 @@
     upper: true, ori: 'h', vRows: 1, align: 'center', posX: 50, posY: 80, offset: 0, maxHold: 10,
     crossfade: 1, transition: 'dissolve', endFade: 4, endHold: 2, introHold: 0, kenburns: true, linePos: {}, lineSize: {}, stress: {}, lineStyle: {},
     logoPos: 'br', logoSize: 10, logoOpacity: 100,
-    cv: false, cvGone: null, cvBack: null, cvIn: 2.5, cvX: 2, cvLogo: true, cvLogoLen: 4, // album art opens and closes the video
+    cv: false, cvFit: 'fit', cvGone: null, cvBack: null, cvIn: 2.5, cvX: 2, cvLogo: true, cvLogoLen: 4, // album art opens and closes the video
     viz: false
   };
   Object.keys(Z.DEF).forEach((k) => { if (!(k in DEF)) DEF[k] = Z.DEF[k]; });
@@ -314,6 +314,11 @@
     if (b.kind === 'image' && S.cfg.kenburns) {
       const p = clamp((t - g.s) / Math.max(1, g.e - g.s), 0, 1);
       z = idx % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p;
+      const o = storyTimes(); // the art doesn't zoom, so the background starts and ends unzoomed too: then only the title dissolves, not the whole picture
+      if (o) {
+        const h = S.cfg.introHold || 0, a = (o.out1 != null ? o.out1 : o.t0) + h, e = o.back0 + h, head = g.s <= a && g.e > a, tail = g.s < e && g.e >= e, q = clamp((t - a) / Math.max(1, e - a), 0, 1);
+        if (head && tail) z = 1 + 0.08 * Math.sin(Math.PI * q); else if (head) z = 1 + 0.08 * clamp((t - a) / Math.max(1, g.e - a), 0, 1); else if (tail) z = 1.08 - 0.08 * clamp((t - g.s) / Math.max(1, e - g.s), 0, 1);
+      }
     }
     coverDraw(ctx, b.el, W, H, alpha, z);
   }
@@ -372,12 +377,18 @@
     x.drawImage(el, (c.width - iw * sc) / 2, (c.height - ih * sc) / 2, iw * sc, ih * sc); x.filter = 'none'; x.fillStyle = 'rgba(0,0,0,0.38)'; x.fillRect(0, 0, c.width, c.height);
     soft[W] = { k: k, c: c }; return c;
   }
-  function drawCoverArt(ctx, fmt, W, H, a, zoom) {
+  function drawCoverArt(ctx, fmt, W, H, a) {
     const own = elOk(S.cover[fmt]); if (a <= 0) return;
-    if (own) return coverDraw(ctx, own, W, H, a, zoom);
+    if (own) { // album art is never zoomed or cropped: the title runs right up to the edges
+      const iw = own.videoWidth || own.naturalWidth, ih = own.videoHeight || own.naturalHeight, off = (iw / ih) / (W / H);
+      if (S.cfg.cvFit === 'fill') return coverDraw(ctx, own, W, H, a, 1);
+      ctx.globalAlpha = a; if (Math.abs(off - 1) < 0.04) ctx.drawImage(own, 0, 0, W, H); // a hair off the exact shape: nobody can see it, and nothing is cut
+      else { const k = Math.min(W / iw, H / ih); ctx.drawImage(softArt(own, W, H), 0, 0, W, H); ctx.drawImage(own, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k); }
+      ctx.globalAlpha = 1; return;
+    }
     const sq = sqImg(); if (!sq) return; // no wide or tall version: the square cover, over a soft copy of itself
     ctx.globalAlpha = a; ctx.drawImage(softArt(sq, W, H), 0, 0, W, H);
-    const s = Math.min(W, H) * 0.84 * (1 + (zoom - 1) / 3); ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = s * 0.06; ctx.drawImage(sq, (W - s) / 2, (H - s) / 2, s, s); ctx.restore(); ctx.globalAlpha = 1;
+    const s = Math.min(W, H) * 0.84; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = s * 0.06; ctx.drawImage(sq, (W - s) / 2, (H - s) / 2, s, s); ctx.restore(); ctx.globalAlpha = 1;
   }
   function drawStoryBack(ctx, fmt, W, H) { // nothing under the lyrics yet? use the soft copy
     if (!S.cfg.cv || S.cfg.viz || S.bg[fmt].length) return;
@@ -385,12 +396,11 @@
   }
   function drawStory(ctx, fmt, t, bgT, W, H, total) {
     const o = storyTimes(); if (!o) return;
-    const zoom = S.cfg.kenburns ? 1 + 0.08 * clamp(bgT / Math.max(1, total || S.total), 0, 1) : 1; // same slow zoom as the background, so only the title dissolves
     if (o.out1 != null && t < o.out1) {
-      drawCoverArt(ctx, fmt, W, H, clamp((o.out1 - t) / (o.out1 - o.out0), 0, 1), zoom);
+      drawCoverArt(ctx, fmt, W, H, clamp((o.out1 - t) / (o.out1 - o.out0), 0, 1));
       if (o.fade > 0 && t < o.t0 + o.fade) { ctx.globalAlpha = 1 - clamp((t - o.t0) / o.fade, 0, 1); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     }
-    if (t > o.back0) drawCoverArt(ctx, fmt, W, H, clamp((t - o.back0) / (o.back1 - o.back0), 0, 1), zoom);
+    if (t > o.back0) drawCoverArt(ctx, fmt, W, H, clamp((t - o.back0) / (o.back1 - o.back0), 0, 1));
     if (o.logo0 != null && t > o.logo0) {
       const im = AUTO.logo, iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, sc = Math.min(W * (W < H ? 0.75 : 0.42) / iw, H * 0.45 / ih);
       ctx.globalAlpha = clamp(t - o.logo0, 0, 1); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
@@ -413,12 +423,16 @@
     else { const f = k.slice(0, -1); if (k.slice(-1) === 'a') S.cover[f] = it; else if (it) S.bg[f][0] = it; else S.bg[f].shift(); }
     S.dirty = true;
   }
+  function offShape(k, it) { // says so when a picture isn't really the shape of its slot
+    const e = it.el, q = e.naturalWidth / e.naturalHeight, w = k === 'sq' ? 1 : k.slice(0, -1) === '16' ? 16 / 9 : 9 / 16; if (Math.abs(q / w - 1) < 0.04) return '';
+    const n = [[3, 4], [2, 3], [4, 5], [4, 3], [3, 2], [5, 4], [1, 1], [16, 9], [9, 16]].find((x) => Math.abs(x[0] / x[1] / q - 1) < 0.02); return 'really ' + (n ? n.join('x') : e.naturalWidth + ' x ' + e.naturalHeight);
+  }
   let basHtml = '';
   function renderBasics() {
     const box = $('mvBasics'); if (!box) return;
     const h = !S.song ? '<div class="mv-dim">Pick a song, then drop its pictures here.</div>' : SLOTS.map(([k, n]) => {
       const it = slotGet(k), f = k.slice(0, -1), auto = k === 'sq' && !it && okImg(AUTO.cover), src = it ? (it.kind === 'video' ? it.thumb : it.url) : auto ? auto.src : '';
-      const note = it ? (!it.url && !it.getting ? 'pick it again' : it.err ? 'won\u2019t load' : !it.ready ? 'loading\u2026' : it.kind === 'video' ? 'video' : '') : auto ? 'from the catalog' : k === 'sq' ? 'none in the catalog' : k.slice(-1) === 'a' ? 'uses the 1x1' : 'uses soft album art';
+      const note = it ? (!it.url && !it.getting ? 'pick it again' : it.err ? 'won\u2019t load' : !it.ready ? 'loading\u2026' : it.kind === 'video' ? 'video' : offShape(k, it)) : auto ? 'from the catalog' : k === 'sq' ? 'none in the catalog' : k.slice(-1) === 'a' ? 'uses the 1x1' : 'uses soft album art';
       return '<div class="mv-slot s' + (k === 'sq' ? '1' : f) + (it || auto ? ' has' : '') + '" data-slot="' + k + '" title="' + esc(it ? it.name + (it.orig && it.orig !== it.name ? ' (was ' + it.orig + ')' : '') + ' \u2014 click to change it' : 'Click to pick, or drop a file here') + '"><div class="mv-spic">' + (src ? '<img src="' + esc(src) + '">' : '<span>+</span>')
         + (it ? '<button class="mv-ib" data-slotx="' + k + '" title="Take it out">&#10005;</button>' : '') + '</div><b>' + n + '</b><i class="' + (/again|won/.test(note) ? 'mv-warn' : '') + '">' + (note || '&#10003;')
         + (k.slice(-1) === 'b' && it && S.cover[f] ? ' <a data-slotswap="' + f + '" title="Got them backwards? Trade the art and the background">swap</a>' : '') + '</i></div>';
@@ -990,7 +1004,7 @@
   .mv-basics{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px} #mvBasCard.drag{outline:2px dashed var(--warn);outline-offset:-6px}
   .mv-slot{cursor:pointer;font-size:12px;display:flex;flex-direction:column;gap:2px} .mv-slot b{font-weight:600} .mv-slot i{font-style:normal;color:var(--muted);font-size:11.5px} .mv-slot a{color:var(--warn);text-decoration:underline}
   .mv-spic{position:relative;height:112px;border:1px dashed var(--line);border-radius:8px;overflow:hidden;background:var(--panel2);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:26px;margin-bottom:3px}
-  .mv-slot.has .mv-spic{border-style:solid} .mv-slot:hover .mv-spic{border-color:var(--warn)} .mv-spic img{width:100%;height:100%;object-fit:cover}
+  .mv-slot.has .mv-spic{border-style:solid} .mv-slot:hover .mv-spic{border-color:var(--warn)} .mv-spic img{width:100%;height:100%;object-fit:contain}
   .mv-slot.s1 .mv-spic{width:112px} .mv-slot.s16 .mv-spic{width:199px} .mv-slot.s9 .mv-spic{width:63px} .mv-slot.s9{width:104px}
   .mv-spic .mv-ib{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.65);border-radius:6px;font-size:11px;padding:2px 6px}
   .mv-ib[data-evw]{font-size:12px;font-weight:600;color:var(--warn);background:#2a2115;border:1px solid #6b5327;border-radius:6px;padding:3px 7px} .mv-ib[data-evw].on,.mv-ib[data-evw]:hover{color:#1a1200;background:var(--warn);border-color:var(--warn)}
@@ -1140,6 +1154,7 @@
             <div class="mv-dim">Album art first, then it dissolves to your background just before the first word. When the singing ends the art comes back, then the logo. It times itself from the lyrics.</div>
             <div class="mv-row"><span style="flex:1;font-size:13px">Art is gone by</span><input class="mv-bgt" id="mvCvGone" title="M:SS. Blank = just before the first word"><button class="btn btn-ghost mv-sm" data-cvnow="cvGone" title="Use the spot where the song is right now">Here</button><button class="mv-ib" data-cvauto="cvGone" title="Back to automatic">&#8634;</button></div>
             <div class="mv-row"><span style="flex:1;font-size:13px">Art starts coming back at</span><input class="mv-bgt" id="mvCvBack" title="M:SS. Blank = when the last word ends"><button class="btn btn-ghost mv-sm" data-cvnow="cvBack" title="Use the spot where the song is right now">Here</button><button class="mv-ib" data-cvauto="cvBack" title="Back to automatic">&#8634;</button></div>
+            ${seg('cvFit', [['fit', 'Show all of the art'], ['fill', 'Fill the frame']])}
             ${slider('cvIn')}${slider('cvX')}
             <label class="mv-chk"><input type="checkbox" id="mvCvLogo"> Finish on the Hello Texas Records logo</label>
             ${slider('cvLogoLen')}
