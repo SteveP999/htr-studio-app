@@ -1255,7 +1255,7 @@
       const words = mine || (await B().lyricsOf(song)); if (!words) { say(''); return toast('No lyrics saved for this song yet. Paste them in Lyrics / Timestamps first.', true); }
       await B().alignSong(song, words, say); if (S.song !== song) return toast(song.title + ' is timed');
       const before = S.ev.length ? { ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle } : null;
-      await loadTimestamps(); if (before) S.tsHist.push(JSON.stringify(before)); S.statusBits[0] = [true, S.lines.length + ' lyric lines, every word timed']; showStatus(); renderLines(); syncControls(); say(''); toast('Every word is timed. Press play and see.');
+      await loadTimestamps(); if (before) S.tsHist.push(JSON.stringify(before)); S.statusBits[0] = [true, S.lines.length + ' lyric lines, every word timed']; showStatus(); renderLines(); syncControls(); say(S.skipped.length ? 'On the lyric sheet but not sung in this recording, so left out (' + S.skipped.length + '): ' + S.skipped.join(' / ') : ''); toast('Every word is timed. Press play and see.');
     } catch (e) { say(''); toast('Timing didn\u2019t work: ' + e.message, true); } finally { btn.disabled = false; }
   }
   // end this caption early: add a [gap] after it (at the playhead if it's inside the line, else ~80% through)
@@ -1441,8 +1441,8 @@
   }
   async function loadTimestamps() {
     const b = B();
-    S.tsDirty = false; S.tsHist = []; S.sel = null; S.flat = null;
-    try { S.flat = flatWords(JSON.parse(b.b64decode((await b.gh(P('data/lyrics/' + S.song.id + '-words.json?ref=main'))).content))); } catch (e) { /* timed by hand: words get spread across the line */ }
+    S.tsDirty = false; S.tsHist = []; S.sel = null; S.flat = null; $('mvTimeMsg').textContent = '';
+    S.skipped = []; try { const js = JSON.parse(b.b64decode((await b.gh(P('data/lyrics/' + S.song.id + '-words.json?ref=main'))).content)); S.flat = flatWords(js); S.skipped = js.skipped || []; } catch (e) { /* timed by hand: words get spread across the line */ }
     try { const f = await b.gh(P('data/lyrics/' + S.song.id + '-timestamps.txt?ref=main')); S.ev = parseEvents(b.b64decode(f.content)); S.lines = deriveLines(S.ev); return true; }
     catch (e) { S.ev = []; S.lines = []; return false; }
   }

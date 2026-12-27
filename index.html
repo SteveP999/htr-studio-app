@@ -606,6 +606,7 @@
           <span id="edKeys" style="font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line)"></span>
         </div>
         </div>
+        <div id="edSkip" class="hidden sub" style="color:#e0a952;margin:8px 0 0"></div>
         <div id="edNow" style="min-height:58px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:26px;font-weight:700;padding:8px 6px;color:#5c5346" title="What shows on screen, word by word"></div>
         <div id="edRows" style="max-height:440px;overflow:auto;border:1px solid #333;border-radius:8px;padding:4px"></div>
         <div class="save-bar" style="flex-wrap:wrap">
@@ -4207,8 +4208,8 @@ window.uiConfirm = function (message) {
 
   let edWords = null, edLow = [], edSung = [], edCaret = { i: -1, pos: 0 }; // edWords = when each word is really sung, from the aligner
   window.edOpen = function (text, audioSrc, songId, canSave, name, wordsId) {
-    edWords = null; edLow = []; edSung = []; const wid = wordsId || songId;
-    if (wid) gh('/repos/' + OWNER + '/' + REPO + '/contents/data/lyrics/' + wid + '-words.json?ref=main').then((f) => { if (edSongId === (songId || '')) { const js = JSON.parse(b64decode(f.content)); edWords = MV.flatWords(js); edLow = (js.lines || []).filter((x) => x.score < 0.2 && x.words && x.words[0]).map((x) => +x.words[0][1]); edRender(); } }).catch(() => { });
+    edWords = null; edLow = []; edSung = []; edSkipNote(); const wid = wordsId || songId;
+    if (wid) gh('/repos/' + OWNER + '/' + REPO + '/contents/data/lyrics/' + wid + '-words.json?ref=main').then((f) => { if (edSongId === (songId || '')) { const js = JSON.parse(b64decode(f.content)); edSkipNote(js.skipped); edWords = MV.flatWords(js); edLow = (js.lines || []).filter((x) => x.score < 0.2 && x.words && x.words[0]).map((x) => +x.words[0][1]); edRender(); } }).catch(() => { });
     edLines = edParseTs(text);
     edHistory = [];
     edSongId = songId || ''; edCanSave = !!canSave; edSel = -1;
@@ -4246,6 +4247,10 @@ window.uiConfirm = function (message) {
     }
   };
 
+  function edSkipNote(l) {
+    $('edSkip').classList.toggle('hidden', !(l && l.length));
+    $('edSkip').textContent = l && l.length ? 'On your lyric sheet but not sung in this recording, so left out (' + l.length + '): ' + l.join(' / ') : '';
+  }
   function edRender() {
     if (window.MV && MV._derive) edSung = MV._derive(MV._parse(edSerialize()), edWords);
     const box = $('edRows'), keepTop = box.scrollTop;
@@ -6332,7 +6337,7 @@ window.uiConfirm = function (message) {
 </script>
 
 <script src="visualizer.js?v=20261227-screens"></script>
-<script src="make-video.js?v=20261227-story"></script>
+<script src="make-video.js?v=20261227-story2"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20260927-auto"></script>
