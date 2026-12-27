@@ -405,7 +405,7 @@
       while (c.options.length > 1) c.remove(1); if (L.house) c.add(new Option('House look', 'house'));
       ['stations', 'artists', 'albums'].forEach((k) => Object.keys(L[k] || {}).forEach((id) => { const st = Array.from($('mvLookStation').options).find((o) => o.value === id); c.add(new Option(k === 'stations' ? 'Station: ' + (st ? st.textContent : id) : k === 'artists' ? 'Artist: ' + (names[id] || id) : 'Album: ' + id.split('|').slice(1).join('|'), k + ':' + id)); }));
       Object.keys(L.songs || {}).forEach((id) => { const q = (S.songs || []).find((x) => x.id === id); c.add(new Option('Song: ' + (q ? q.title : id), 'songs:' + id)); });
-      $('mvStartView').value = (L.start && L.start.view) || 'viz'; $('mvStartLyr').value = L.start && L.start.lyrics === false ? 'off' : 'on';
+      $('mvStartView').value = { square: 'art' }[L.start && L.start.view] || (L.start && L.start.view) || 'viz'; $('mvStartLyr').value = L.start && L.start.lyrics === false ? 'off' : 'on';
     } catch (e) { /* offline: the card just stays as it is */ }
     if (!artFile) { try { artFile = JSON.parse(B().b64decode((await B().gh(ARTS + '?ref=main&cb=' + Date.now())).content)); } catch (e) { if (/404|not found/i.test(String(e && e.message))) artFile = {}; } }
     const sc = $('mvArtScope').value, a = ((artFile || {})[sc] || {})[artKey(sc)] || {}; [['W', a.w], ['T', a.t]].forEach((q) => { const i = $('mvArt' + q[0]); i.style.display = $('mvArt' + q[0] + 'x').style.display = q[1] ? '' : 'none'; if (q[1]) i.src = q[1]; else i.removeAttribute('src'); });
@@ -898,7 +898,7 @@
         <div class="card mv-card" id="mvPlayerCard">
           <h4><span class="n">&#9654;</span>Radio and TV player</h4>
           <span class="mv-lab" style="margin-top:0">What people see first</span>
-          <div class="mv-row"><select id="mvStartView"><option value="viz">Visualizer</option><option value="square">Cover art</option><option value="full">Full screen art</option><option value="mini">Minimized (background music)</option></select><select id="mvStartLyr"><option value="on">Lyrics on</option><option value="off">Lyrics off</option></select><button class="btn btn-blue mv-sm" id="mvStartSave">Save</button></div>
+          <div class="mv-row"><select id="mvStartView"><option value="viz">Maximized: everything</option><option value="lyr">Maximized: album art and lyrics</option><option value="art">Maximized: album art</option><option value="minily">Minimized: album art and lyrics</option><option value="mini">Minimized: album art</option><option value="bar">Minimized: just the bar</option><option value="full">Full screen picture</option></select><select id="mvStartLyr"><option value="on">Lyrics on</option><option value="off">Lyrics off</option></select><button class="btn btn-blue mv-sm" id="mvStartSave">Save</button></div>
           <div class="mv-dim">For anyone who hasn\u2019t picked their own in the player\u2019s Settings.</div>
           <span class="mv-lab">Full screen pictures</span>
           <div class="mv-dim">16:9 fills a TV or computer, 9:16 fills a phone. Anything without one shows the square cover in the middle.</div>

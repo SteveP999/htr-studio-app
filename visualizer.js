@@ -192,12 +192,13 @@
       const parts = land ? ['lyr', 'title', 'wave', 'prog', 'ctrl'] : ['title', 'lyr', 'wave', 'prog', 'ctrl'];
       Object.assign(h, land ? { title: H * 0.13, wave: H * 0.11, prog: H * (o.buttons ? 0.095 : 0.065), ctrl: H * (o.buttons ? 0.16 : 0.14) } : { title: Math.min(H * 0.07, 150), wave: Math.min(H * 0.065, 150), prog: o.buttons ? Math.min(H * 0.065, 136) : Math.min(H * 0.04, 84), ctrl: o.buttons ? Math.min(H * 0.095, 210) : Math.min(H * 0.08, 170) });
       if (!c.vzProg) delete h.prog; if (c.vzSlot === 'none') delete h.ctrl;
+      if (o.show) Object.keys(h).forEach((k) => { if (o.show.indexOf(k) < 0) delete h[k]; }); // the player's simpler screens leave parts out
       const use = parts.filter((k) => (k === 'lyr' ? o.lyrics : h[k])), fixed = use.reduce((a, k) => a + (h[k] || 0), 0) + g * (use.length - 1);
       let x, y, w, room;
-      const top = m + (o.top || 0);
+      let top = m + (o.top || 0); const roomy = o.show && !o.lyrics && !land; // tall screen, little on it: bigger cover, and the whole thing sits in the middle
       if (land) { const s = Math.min(H - m - top, W * (o.lyrics ? 0.47 : 0.52)); L.art = { x: m, y: top + (H - m - top - s) / 2, w: s, h: s }; x = m + s + g * 1.4; w = W - x - m; y = top; room = H - m - top; }
-      else { const s = Math.min(W - 2 * m, W * (o.lyrics ? 0.74 : 0.86), H * (o.lyrics ? 0.4 : 0.45)); L.art = { x: (W - s) / 2, y: top, w: s, h: s }; x = m; w = W - 2 * m; y = top + s + g; room = H - m - y; }
-      if (o.lyrics) h.lyr = Math.max(H * 0.1, room - fixed); else y += Math.max(0, (room - fixed) / 2);
+      else { const s = Math.min(W - 2 * m, W * (o.lyrics ? 0.74 : 0.86), H * (o.lyrics ? 0.4 : roomy ? 0.62 : 0.45)); if (roomy) top = Math.max(top, (H - s - g - fixed) / 2); L.art = { x: (W - s) / 2, y: top, w: s, h: s }; x = m; w = W - 2 * m; y = top + s + g; room = H - m - y; }
+      if (o.lyrics) h.lyr = Math.max(H * 0.1, room - fixed); else if (!roomy) y += Math.max(0, (room - fixed) / 2);
       use.forEach((k) => { L[k] = { x: x, y: y, w: w, h: h[k] }; y += h[k] + g; });
       return L;
     }
@@ -424,9 +425,9 @@
     }
     function paint(ctx, o) {
       c = o.cfg; V.k = o.scale; V.wt = o.weight || (c.bold ? 700 : 400); const W = o.W, H = o.H, bt = o.bgT == null ? o.t : o.bgT; ctx.setTransform(o.scale, 0, 0, o.scale, 0, 0); ctx.globalAlpha = 1; ctx.shadowBlur = 0; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-      if (o.artOnly) { const s = Math.min(W, H) * 0.94, A = { art: { x: (W - s) / 2, y: (H - s) / 2, w: s, h: s } }; backdrop(ctx, W, H, bt, o, A); particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return A; } // just the scenery; the page lays the cover on top
+      if (o.artOnly) { const s = Math.min(W, H) * 0.94, A = { art: { x: (W - s) / 2, y: (H - s) / 2, w: s, h: s } }; backdrop(ctx, W, H, bt, o, A); particles(ctx, W, H, bt); if (o.lyrBox && o.lines && o.lines.length) { panel(ctx, o.lyrBox); lyrics(ctx, o.lyrBox, o.t, o); } ctx.globalAlpha = 1; ctx.shadowBlur = 0; return A; } // just the scenery (and the words, when asked); the page lays the cover on top
       const L = layout(W, H, o); backdrop(ctx, W, H, bt, o, L); if (!c.vzPartFront) particles(ctx, W, H, bt); art(ctx, L.art, bt, o); if (L.lyr) { panel(ctx, L.lyr); lyrics(ctx, L.lyr, o.t + (o.offset || 0), o); }
-      panel(ctx, L.title); title(ctx, L.title, o); panel(ctx, L.wave); spectrum(ctx, L.wave, bt); if (L.prog) { panel(ctx, L.prog); let left = 0; if (o.buttons) { const q = transport(ctx, L.prog, o); left = q.left + L.prog.h * 0.12; delete q.left; Object.assign(L, q); } L.bar = progress(ctx, L.prog, o.t, o.total, left); } if (L.ctrl) Object.assign(L, slot(ctx, L.ctrl, o)); if (c.vzPartFront) particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return L;
+      if (L.title) { panel(ctx, L.title); title(ctx, L.title, o); } if (L.wave) { panel(ctx, L.wave); spectrum(ctx, L.wave, bt); } if (L.prog) { panel(ctx, L.prog); let left = 0; if (o.buttons) { const q = transport(ctx, L.prog, o); left = q.left + L.prog.h * 0.12; delete q.left; Object.assign(L, q); } L.bar = progress(ctx, L.prog, o.t, o.total, left); } if (L.ctrl) Object.assign(L, slot(ctx, L.ctrl, o)); if (c.vzPartFront) particles(ctx, W, H, bt); ctx.globalAlpha = 1; ctx.shadowBlur = 0; return L;
     }
     return { tick: tick, draw: draw, state: V, cover: cover };
   }
