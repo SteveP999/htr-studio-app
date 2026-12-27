@@ -273,7 +273,6 @@
                       <th style="padding:4px 4px;text-align:center;color:var(--muted);cursor:pointer" onclick="window.catSort('writer')">Wr</th>
                       <th style="padding:4px 8px;text-align:left;color:var(--muted);white-space:nowrap">Work #</th>
                       <th style="padding:4px 8px;text-align:left;color:var(--muted);white-space:nowrap">ISWC</th>
-                      <th style="padding:4px 8px;text-align:left;color:var(--muted);white-space:nowrap">Songview</th>
                       <th style="padding:4px 4px;text-align:center;color:var(--muted)">Time</th>
                     </tr>
                   </thead>
@@ -934,11 +933,11 @@
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px">
             <div>
-              <label style="font-size:11px;color:var(--muted)">UNIQUE (X/V/C/R/D/N)</label>
+              <label style="font-size:11px;color:var(--muted)">UNIQUE</label>
               <select id="bmiAddUniq"><option value="REG" selected>REG - Registered</option><option value="VER">VER - Version</option><option value="COP">COP - Copy</option><option value="LIV">LIV - Live</option><option value="ACU">ACU - Acoustic</option><option value="RET">RET - Retired</option></select>
             </div>
             <div>
-              <label style="font-size:11px;color:var(--muted)">RADIO (R/I/P/X/D/N)</label>
+              <label style="font-size:11px;color:var(--muted)">RADIO</label>
               <select id="bmiAddRadio"><option value="RAD" selected>RAD - On Radio</option><option value="DEV">DEV - Developing</option><option value="INS">INS - Instrumental</option><option value="PRO">PRO - Profane</option><option value="FUT">FUT - Future</option></select>
             </div>
             <div>
@@ -982,28 +981,22 @@
               <input id="bmiAddWav" style="width:100%;margin-top:3px" placeholder="paste Dropbox link" onblur="window.fixDropbox(this)" onchange="window.fixDropbox(this)">
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px">
-            <div>
-              <label style="font-size:11px;color:var(--muted)">BMI WORK #</label>
-              <input id="bmiAddWork" style="width:100%;margin-top:3px">
-            </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;gap:10px;margin-bottom:12px">
             <div>
               <label style="font-size:11px;color:var(--muted)">REG DATE (ACCEPTED)</label>
               <input id="bmiAddRegDate" style="width:100%;margin-top:3px" placeholder="MM/DD/YYYY">
             </div>
             <div>
+              <label style="font-size:11px;color:var(--muted)">BMI WORK #</label>
+              <input id="bmiAddWork" style="width:100%;margin-top:3px">
+            </div>
+            <div>
               <label style="font-size:11px;color:var(--muted)">ISWC</label>
               <input id="bmiAddIswc" style="width:100%;margin-top:3px">
             </div>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
             <div>
               <label style="font-size:11px;color:var(--muted)">REGISTERED NAME (BMI)</label>
               <input id="bmiAddRegTitle" style="width:100%;margin-top:3px">
-            </div>
-            <div>
-              <label style="font-size:11px;color:var(--muted)">REGISTERED ARTISTS (COMMA-SEP)</label>
-              <input id="bmiAddRegArtists" style="width:100%;margin-top:3px">
             </div>
           </div>
           <div style="margin-bottom:12px">
@@ -1045,20 +1038,18 @@
         <select id="bmiArtistF" style="width:auto" onchange="window.bmiRender()"><option value="">All artists</option></select>
         <select id="bmiUnqF" style="width:auto" onchange="window.bmiRender()">
           <option value="">All types</option>
-          <option value="X">X — Unique</option>
-          <option value="V">V — Version</option>
-          <option value="C">C — Copy</option>
-          <option value="D">D — In development</option>
-          <option value="R">R — Retired</option>
-          <option value="N">N — Research</option>
+          <option value="REG">REG - Registered</option>
+          <option value="VER">VER - Version</option>
+          <option value="COP">COP - Copy</option>
+          <option value="LIV">LIV - Live</option>
+          <option value="ACU">ACU - Acoustic</option>
+          <option value="RET">RET - Retired</option>
         </select>
         <select id="bmiIssueF" style="width:auto" onchange="window.bmiRender()">
           <option value="">Everything</option>
           <option value="noiswc">Missing ISWC</option>
-          <option value="unrec">Unreconciled Songview</option>
           <option value="noreg">Not registered (no Work #)</option>
           <option value="mismatch">Work # / BMI # mismatch</option>
-          <option value="noartist">No registered artist</option>
         </select>
         <span id="bmiFilterCount" class="rstats"></span>
       </div>
@@ -1073,21 +1064,21 @@
             <th style="cursor:pointer" onclick="window.bmiSortBy('writer')">Wr<span class="ca" data-k="writer"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('album')">Album<span class="ca" data-k="album"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('track')">Trk<span class="ca" data-k="track"></span></th>
-            <th style="cursor:pointer" onclick="window.bmiSortBy('workNo')">Work #<span class="ca" data-k="workNo"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('regDate')">Reg Date<span class="ca" data-k="regDate"></span></th>
+            <th style="cursor:pointer" onclick="window.bmiSortBy('workNo')">Work #<span class="ca" data-k="workNo"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('iswc')">ISWC<span class="ca" data-k="iswc"></span></th>
+            <th style="cursor:pointer" onclick="window.bmiSortBy('regTitle')">Registered Name<span class="ca" data-k="regTitle"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('time')">Time<span class="ca" data-k="time"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('liveDate')">Live<span class="ca" data-k="liveDate"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('isrc')">ISRC<span class="ca" data-k="isrc"></span></th>
-            <th style="cursor:pointer" onclick="window.bmiSortBy('regTitle')">Registered Name<span class="ca" data-k="regTitle"></span></th>
             <th style="cursor:pointer" onclick="window.bmiSortBy('youtubeUrl')">YouTube<span class="ca" data-k="youtubeUrl"></span></th>
           </tr></thead>
           <tbody id="bmiBody"></tbody>
         </table>
       </div>
       <div class="sub" style="margin-top:8px;color:var(--muted)">
-        Unique: X=unique &middot; V=version &middot; C=copy on 2+ albums &middot; R=retired &middot; D=in development &middot; N=research.
-        Radio: R=on radio &middot; I=instrumental &middot; P=profane &middot; X=off (reason) &middot; D=development &middot; N=research.
+        Unique: REG=registered &middot; VER=version &middot; COP=copy &middot; LIV=live &middot; ACU=acoustic &middot; RET=retired.
+        Radio: RAD=on radio &middot; INS=instrumental &middot; DEV=developing &middot; PRO=profane &middot; FUT=future.
         Writer: P=Peters &middot; B=Bender &middot; 2=both &middot; O=Peters instrumental.
         Click a row to edit it below.
       </div>
@@ -1102,8 +1093,8 @@
           <div><label>Band / Artist</label><input id="bmiEdArtist"></div>
           <div><label>Album</label><input id="bmiEdAlbum"></div>
           <div><label>Track #</label><input id="bmiEdTrack"></div>
-          <div><label>Unique (X/V/C/R/D/N)</label><select id="bmiEdUnq"><option value="REG">REG - Registered</option><option value="VER">VER - Version</option><option value="COP">COP - Copy</option><option value="LIV">LIV - Live</option><option value="ACU">ACU - Acoustic</option><option value="RET">RET - Retired</option></select></div>
-          <div><label>Radio (R/I/P/X/D/N)</label><select id="bmiEdRadio"><option value="RAD">RAD - On Radio</option><option value="DEV">DEV - Developing</option><option value="INS">INS - Instrumental</option><option value="PRO">PRO - Profane</option><option value="FUT">FUT - Future</option></select></div>
+          <div><label>Unique</label><select id="bmiEdUnq"><option value="REG">REG - Registered</option><option value="VER">VER - Version</option><option value="COP">COP - Copy</option><option value="LIV">LIV - Live</option><option value="ACU">ACU - Acoustic</option><option value="RET">RET - Retired</option></select></div>
+          <div><label>Radio</label><select id="bmiEdRadio"><option value="RAD">RAD - On Radio</option><option value="DEV">DEV - Developing</option><option value="INS">INS - Instrumental</option><option value="PRO">PRO - Profane</option><option value="FUT">FUT - Future</option></select></div>
           <div><label>Writer (P/B/2/O)</label><select id="bmiEdWriter"><option value="">-</option><option value="P">P - Peters</option><option value="B">B - Bender</option><option value="2">2 - Both</option><option value="O">O - Peters other/uncounted</option></select></div>
           <div><label>Track time</label><input id="bmiEdTime" placeholder="3:42"></div>
         </div>
@@ -1121,12 +1112,10 @@
 
         <div style="font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--warn);margin-bottom:6px">BMI Registration</div>
         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:14px">
-          <div><label>BMI Work #</label><input id="bmiEdWork"></div>
           <div><label>Reg date (accepted)</label><input id="bmiEdRegDate"></div>
+          <div><label>BMI Work #</label><input id="bmiEdWork"></div>
           <div><label>ISWC</label><input id="bmiEdIswc"></div>
-          <div><label>Songview status</label><input id="bmiEdSv"></div>
           <div><label>Registered name (BMI)</label><input id="bmiEdRegTitle"></div>
-          <div><label>Registered artists (comma-sep)</label><input id="bmiEdRegArtists"></div>
         </div>
 
         <div style="font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--warn);margin-bottom:6px">Streaming</div>
@@ -1223,8 +1212,8 @@
       <div class="card" style="margin-top:20px">
         <h3>Reconcile with BMI</h3>
         <div class="sub">Drop in the <b>CatalogExport CSV</b> you download from bmi.com (Works Catalog &rarr; Export).
-          I match by BMI Work #, then show what changed — new ISWC numbers, Songview status flips,
-          registration dates — before anything is written. This replaces the manual re-keying.</div>
+          I match by BMI Work #, then show what changed — new ISWC numbers, registration dates,
+          registered names — before anything is written. This replaces the manual re-keying.</div>
         <div class="row" style="flex-wrap:wrap">
           <input type="file" id="bmiCsvFile" accept=".csv,text/csv" style="width:auto" onchange="window.bmiCsvPick(event)">
           <span style="color:var(--muted);font-size:13px">or paste the CSV text below</span>
@@ -1966,11 +1955,11 @@ window.uiConfirm = function (message) {
         <div style="margin:16px 0 8px;padding-top:12px;border-top:1px solid #2e261b;font-family:'Barlow Condensed',sans-serif;font-size:.75rem;letter-spacing:.15em;text-transform:uppercase;color:var(--warn)">Publishing / BMI</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">
           <div>
-            <label style="font-size:11px;color:var(--muted)">UNIQUE (X/V/C/R/D/N)</label>
+            <label style="font-size:11px;color:var(--muted)">UNIQUE</label>
             <select id="suniq-${s.id}" style="width:100%;margin-top:3px;font-size:11px">${regOptsHTML(s.unique||s.bmi?.unique||'')}</select>
           </div>
           <div>
-            <label style="font-size:11px;color:var(--muted)">RADIO (R/I/P/X/D/N)</label>
+            <label style="font-size:11px;color:var(--muted)">RADIO</label>
             <select id="sradio-${s.id}" style="width:100%;margin-top:3px;font-size:11px">${radOptsHTML(s.radio||s.bmi?.radio||'')}</select>
           </div>
           <div>
@@ -1982,7 +1971,11 @@ window.uiConfirm = function (message) {
             <input id="stime-${s.id}" value="${s.trackTime||s.bmi?.time||''}" placeholder="3:42" style="width:100%;margin-top:3px;font-size:11px">
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">
+          <div>
+            <label style="font-size:11px;color:var(--muted)">REG DATE</label>
+            <input id="sregdate-${s.id}" value="${s.regDate||s.bmi?.regDate||''}" style="width:100%;margin-top:3px;font-size:11px">
+          </div>
           <div>
             <label style="font-size:11px;color:var(--muted)">BMI WORK #</label>
             <input id="swork-${s.id}" value="${s.workNo||s.bmi?.workNo||''}" style="width:100%;margin-top:3px;font-size:11px"
@@ -1990,19 +1983,15 @@ window.uiConfirm = function (message) {
             <div id="swork-matches-${s.id}" style="margin-top:4px;font-size:11px;color:var(--muted)"></div>
           </div>
           <div>
-            <label style="font-size:11px;color:var(--muted)">REG DATE</label>
-            <input id="sregdate-${s.id}" value="${s.regDate||s.bmi?.regDate||''}" style="width:100%;margin-top:3px;font-size:11px">
-          </div>
-          <div>
             <label style="font-size:11px;color:var(--muted)">ISWC</label>
             <input id="siswc-${s.id}" value="${s.iswc||s.bmi?.iswc||''}" style="width:100%;margin-top:3px;font-size:11px">
           </div>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">
           <div>
-            <label style="font-size:11px;color:var(--muted)">SONGVIEW STATUS</label>
-            <input id="ssongview-${s.id}" value="${s.songview||s.bmi?.songview||''}" style="width:100%;margin-top:3px;font-size:11px">
+            <label style="font-size:11px;color:var(--muted)">REGISTERED NAME (BMI)</label>
+            <input id="sregname-${s.id}" value="${s.regTitle||s.bmi?.regTitle||''}" style="width:100%;margin-top:3px;font-size:11px">
           </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">
           <div>
             <label style="font-size:11px;color:var(--muted)">STREAMING LIVE DATE</label>
             <input id="slivedate-${s.id}" value="${s.liveDate||s.bmi?.liveDate||''}" style="width:100%;margin-top:3px;font-size:11px">
@@ -2011,8 +2000,6 @@ window.uiConfirm = function (message) {
             <label style="font-size:11px;color:var(--muted)">RELEASE ID</label>
             <input id="srelid-${s.id}" value="${s.releaseId||s.bmi?.releaseId||''}" style="width:100%;margin-top:3px;font-size:11px">
           </div>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">
           <div>
             <label style="font-size:11px;color:var(--muted)">UPC</label>
             <input id="supc-${s.id}" value="${s.upc||s.bmi?.upc||''}" style="width:100%;margin-top:3px;font-size:11px">
@@ -2020,10 +2007,6 @@ window.uiConfirm = function (message) {
           <div>
             <label style="font-size:11px;color:var(--muted)">ISRC</label>
             <input id="sisrc-${s.id}" value="${s.isrc||s.bmi?.isrc||''}" style="width:100%;margin-top:3px;font-size:11px">
-          </div>
-          <div>
-            <label style="font-size:11px;color:var(--muted)">REGISTERED NAME (BMI)</label>
-            <input id="sregname-${s.id}" value="${s.regTitle||s.bmi?.regTitle||''}" style="width:100%;margin-top:3px;font-size:11px">
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -2308,7 +2291,6 @@ window.uiConfirm = function (message) {
       msData[idx].workNo   = $('swork-'+songId)?.value?.trim()||msData[idx].workNo||'';
       msData[idx].regDate  = $('sregdate-'+songId)?.value?.trim()||msData[idx].regDate||'';
       msData[idx].iswc     = $('siswc-'+songId)?.value?.trim()||msData[idx].iswc||'';
-      msData[idx].songview = $('ssongview-'+songId)?.value?.trim()||msData[idx].songview||'';
       msData[idx].liveDate = $('slivedate-'+songId)?.value?.trim()||msData[idx].liveDate||'';
       msData[idx].releaseId= $('srelid-'+songId)?.value?.trim()||msData[idx].releaseId||'';
       msData[idx].upc      = $('supc-'+songId)?.value?.trim()||msData[idx].upc||'';
@@ -2490,7 +2472,6 @@ window.uiConfirm = function (message) {
         + '<td style="padding:4px 4px;text-align:center;color:var(--muted)">'+((s.writer||'').toUpperCase())+'</td>'
         + '<td style="padding:4px 8px;color:'+(noWork?'var(--err)':'var(--cream)')+';white-space:nowrap">'+(s.workNo||'—')+'</td>'
         + '<td style="padding:4px 8px;color:var(--muted);white-space:nowrap">'+(s.iswc||'—')+'</td>'
-        + '<td style="padding:4px 8px;color:var(--muted);white-space:nowrap">'+(s.songview||'')+'</td>'
         + '<td style="padding:4px 4px;text-align:center;color:var(--muted)">'+(s.trackTime||'')+'</td>'
         + '</tr>';
     }).join('');
@@ -5491,15 +5472,12 @@ window.uiConfirm = function (message) {
       iswc:          s.iswc||'',
       bmiNo:         s.workNo||'',
       regOrigin:     s.regOrigin||'',
-      songview:      s.songview||'',
       time:          s.trackTime||'',
       liveDate:      s.liveDate||'',
       releaseId:     s.releaseId||'',
       upc:           s.upc||'',
       isrc:          s.isrc||'',
-      recon:         s.songview && /reconciled/i.test(s.songview) ? 'x' : '',
       regTitle:      s.regTitle||'',
-      regArtists:    s.regArtists||[],
       artistId: s.artistId||'', coverImage: s.coverImage||'', albumCover: s.albumCover||'',
       // New fields
       mp3Url:        s.audioFile||s.audio||s.mp3Url||'',
@@ -5539,9 +5517,7 @@ window.uiConfirm = function (message) {
     const iss = [];
     if (!s.workNo) iss.push('noreg');
     if (s.workNo && !s.iswc) iss.push('noiswc');
-    if (s.workNo && !/^reconciled$/i.test(s.songview || '')) iss.push('unrec');
     if (s.workNo && s.bmiNo && s.workNo !== s.bmiNo) iss.push('mismatch');
-    if (s.workNo && (!s.regArtists || !s.regArtists.length)) iss.push('noartist');
     return iss;
   }
 
@@ -5597,7 +5573,6 @@ window.uiConfirm = function (message) {
     }
   }
   function bmiSortVal(s, key) {
-    if (key === 'regArtists') return (s.regArtists || []).join(', ');
     return s[key] == null ? '' : s[key];
   }
   function bmiCompare(a, b) {
@@ -5630,13 +5605,12 @@ window.uiConfirm = function (message) {
     const issF = $('bmiIssueF').value;
 
     const total = songs.length;
-    const uniq = songs.filter(function (s) { return (s.unique || '').toUpperCase() === 'X'; }).length;
-    const onRadio = songs.filter(function (s) { return (s.radio || '').toUpperCase() === 'R'; }).length;
+    const uniq = songs.filter(function (s) { return (s.unique || '').toUpperCase() === 'REG'; }).length;
+    const onRadio = songs.filter(function (s) { return (s.radio || '').toUpperCase() === 'RAD'; }).length;
     const reg = songs.filter(function (s) { return s.workNo; }).length;
     const noIswc = songs.filter(function (s) { return bmiIssues(s).indexOf('noiswc') >= 0; }).length;
-    const unrec = songs.filter(function (s) { return bmiIssues(s).indexOf('unrec') >= 0; }).length;
     $('bmiStats').textContent = total + ' rows · ' + uniq + ' unique · ' + onRadio + ' on radio · ' +
-      reg + ' registered · ' + noIswc + ' missing ISWC · ' + unrec + ' not reconciled';
+      reg + ' registered · ' + noIswc + ' missing ISWC';
 
     const idxs = [];
     songs.forEach(function (s, i) {
@@ -5644,7 +5618,7 @@ window.uiConfirm = function (message) {
       if (unqF && (s.unique || '').toUpperCase() !== unqF) return;
       if (issF && bmiIssues(s).indexOf(issF) < 0) return;
       if (q) {
-        const hay = (s.title + ' ' + s.regTitle + ' ' + s.workNo + ' ' + s.iswc + ' ' + s.album + ' ' + (s.regArtists || []).join(' ')).toLowerCase();
+        const hay = (s.title + ' ' + s.regTitle + ' ' + s.workNo + ' ' + s.iswc + ' ' + s.album).toLowerCase();
         if (hay.indexOf(q) < 0) return;
       }
       idxs.push(i);
@@ -5667,10 +5641,10 @@ window.uiConfirm = function (message) {
         '<td class="stick s1">' + bmiEsc(s.artist) + '</td>' +
         '<td>' + bmiEsc(s.unique) + '</td><td>' + bmiEsc(s.radio) + '</td><td>' + bmiEsc(s.writer) + '</td>' +
         '<td class="alb">' + bmiEsc(s.album) + '</td><td>' + bmiEsc(s.track) + '</td>' +
-        '<td>' + bmiEsc(s.workNo) + '</td><td>' + bmiEsc(s.regDate) + '</td>' +
-        '<td>' + iswcCell + '</td>' +
+        '<td>' + bmiEsc(s.regDate) + '</td><td>' + bmiEsc(s.workNo) + '</td>' +
+        '<td>' + iswcCell + '</td><td>' + bmiEsc(s.regTitle) + '</td>' +
         '<td>' + bmiEsc(s.time) + '</td><td>' + bmiEsc(s.liveDate) + '</td><td>' + bmiEsc(s.isrc) + '</td>' +
-        '<td>' + bmiEsc(s.regTitle) + '</td><td>' + ytCell + '</td>' +
+        '<td>' + ytCell + '</td>' +
         '</tr>';
       } catch (rowErr) {
         return '<tr style="color:var(--err)"><td colspan="15">⚠ Row ' + i + ' failed to render (' + bmiEsc(rowErr.message) + ') — the record has bad data; click it is not possible here, check master-songs.json for this row.</td></tr>';
@@ -5694,11 +5668,9 @@ window.uiConfirm = function (message) {
     $('bmiEdUnq').value = s.unique || ''; $('bmiEdRadio').value = s.radio || '';
     $('bmiEdWriter').value = s.writer || ''; $('bmiEdWork').value = s.workNo || '';
     $('bmiEdRegDate').value = s.regDate || ''; $('bmiEdIswc').value = s.iswc || '';
-    $('bmiEdSv').value = s.songview || '';
     $('bmiEdTime').value = s.time || ''; $('bmiEdLive').value = s.liveDate || '';
     $('bmiEdRel').value = s.releaseId || ''; $('bmiEdUpc').value = s.upc || '';
     $('bmiEdIsrc').value = s.isrc || ''; $('bmiEdRegTitle').value = s.regTitle || '';
-    $('bmiEdRegArtists').value = (s.regArtists || []).join(', ');
     // New fields
     $('bmiEdMp3').value = s.mp3Url || s.audioFile || '';
     $('bmiEdWav').value = s.wavUrl || '';
@@ -5769,11 +5741,9 @@ window.uiConfirm = function (message) {
     s.writer = ($('bmiEdWriter').value.trim()).toUpperCase();
     s.workNo = $('bmiEdWork').value.trim();
     s.regDate = $('bmiEdRegDate').value.trim(); s.iswc = $('bmiEdIswc').value.trim();
-    s.songview = $('bmiEdSv').value.trim();
     s.time = $('bmiEdTime').value.trim(); s.liveDate = $('bmiEdLive').value.trim();
     s.releaseId = $('bmiEdRel').value.trim(); s.upc = $('bmiEdUpc').value.trim();
     s.isrc = $('bmiEdIsrc').value.trim(); s.regTitle = $('bmiEdRegTitle').value.trim();
-    s.regArtists = $('bmiEdRegArtists').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     {
       const sel = $('bmiEdSubLabelOverride').value;
       if (sel === 'include' || sel === 'exclude') {
@@ -5828,7 +5798,7 @@ window.uiConfirm = function (message) {
     });
     // Reset all fields
     ['bmiAddTitle','bmiAddTrack','bmiAddTime','bmiAddMp3','bmiAddWav',
-     'bmiAddWork','bmiAddRegDate','bmiAddIswc','bmiAddRegTitle','bmiAddRegArtists',
+     'bmiAddWork','bmiAddRegDate','bmiAddIswc','bmiAddRegTitle',
      'bmiAddSuno','bmiAddSunoDate','bmiAddSunoLink','bmiAddLyrics'].forEach(id => {
       const el = $(id); if(el) el.value = '';
     });
@@ -5913,8 +5883,6 @@ window.uiConfirm = function (message) {
     albums.forEach(alb => { const o = document.createElement('option'); o.value = alb; o.textContent = alb; sel.appendChild(o); });
     const newOpt = document.createElement('option'); newOpt.value = '__new__'; newOpt.textContent = '+ New album...'; sel.appendChild(newOpt);
     $('bmiAddAlbumNew').style.display = 'none';
-    const artist = artists.find(a => a.id === artistId);
-    if (artist && !$('bmiAddRegArtists').value) $('bmiAddRegArtists').value = artist.name;
   };
 
   window.bmiAddAlbumChange = function() {
@@ -6019,8 +5987,6 @@ window.uiConfirm = function (message) {
         regDate: $('bmiAddRegDate').value.trim(),
         iswc: $('bmiAddIswc').value.trim(),
         regTitle: $('bmiAddRegTitle').value.trim(),
-        regArtists: $('bmiAddRegArtists').value.split(',').map(x=>x.trim()).filter(Boolean),
-        songview: '',
         sunoPrompt: $('bmiAddSuno').value.trim(),
         sunoDate: $('bmiAddSunoDate').value.trim(),
         sunoLink: $('bmiAddSunoLink').value.trim(),
@@ -6121,14 +6087,12 @@ window.uiConfirm = function (message) {
         ms.workNo       = row.workNo;
         ms.regDate      = row.regDate;
         ms.iswc         = row.iswc;
-        ms.songview     = row.songview;
         ms.trackTime    = row.time;
         ms.liveDate     = row.liveDate;
         ms.releaseId    = row.releaseId;
         ms.upc          = row.upc;
         ms.isrc         = row.isrc;
         ms.regTitle     = row.regTitle;
-        ms.regArtists   = row.regArtists;
         // New fields
         if (row.mp3Url)        { ms.audioFile = row.mp3Url; ms.audio = row.mp3Url; ms.audioSrc = row.mp3Url; }
         if (row.wavUrl)          ms.wavUrl       = row.wavUrl;
@@ -6180,20 +6144,19 @@ window.uiConfirm = function (message) {
   window.bmiExportCsv = function () {
     if (!bmiData) return;
     const head = ['Unq','Radio','Writer','Song Name','Band/Artist','Album','Track','Time',
-      'BMI Submit Date','BMI Work #','Reg Date','ISWC','Songview','Live Date',
-      'Release ID','UPC','ISRC','Registered Name','Reg Artist 1','Reg Artist 2','Reg Artist 3',
+      'BMI Submit Date','Reg Date','BMI Work #','ISWC','Registered Name','Live Date',
+      'Release ID','UPC','ISRC',
       'MP3 URL','WAV URL','Needs WAV','Spotify','Apple Music','YouTube Music',
       'YouTube URL','TikTok URL','SRT URL','Has SRT',
       'Suno Prompt','Suno Date','Suno Link','Lyrics'];
     function cell(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
     const csvLines = [head.join(',')];
     bmiData.songs.forEach(function (s) {
-      const ra = s.regArtists || [];
       const st = s.streaming || {};
       csvLines.push([
         s.unique, s.radio, s.writer, s.title, s.artist, s.album, s.track, s.time,
-        s.bmiSubmitDate||'', s.workNo, s.regDate, s.iswc, s.songview, s.liveDate,
-        s.releaseId, s.upc, s.isrc, s.regTitle, ra[0]||'', ra[1]||'', ra[2]||'',
+        s.bmiSubmitDate||'', s.regDate, s.workNo, s.iswc, s.regTitle, s.liveDate,
+        s.releaseId, s.upc, s.isrc,
         s.mp3Url||'', s.wavUrl||'', s.needsWav?'Y':'',
         st.spotify||'', st.apple||'', st.youtubeMusic||'',
         s.youtubeUrl||'', s.tiktokUrl||'', s.srtUrl||'', s.hasSrt?'Y':'',
@@ -6246,14 +6209,14 @@ window.uiConfirm = function (message) {
     const head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
     const col = function (name) { return head.indexOf(name.toLowerCase()); };
     const cT = col('TitleNumber'), cTitle = col('Title'), cWP = col('WtrPubIndicator'),
-      cPart = col('Participant'), cReg = col('RegistrationDate'), cIswc = col('ISWCNumber'), cSv = col('SongviewStatus');
+      cPart = col('Participant'), cReg = col('RegistrationDate'), cIswc = col('ISWCNumber');
     if (cT < 0 || cTitle < 0) { $('bmiRevMsg').textContent = 'That does not look like a BMI CatalogExport CSV (no TitleNumber/Title columns).'; return; }
 
     const works = {};
     rows.slice(1).forEach(function (r) {
       const wn = (r[cT] || '').trim();
       if (!wn) return;
-      if (!works[wn]) works[wn] = { workNo: wn, title: (r[cTitle] || '').trim(), regDate: cReg >= 0 ? (r[cReg] || '').trim() : '', iswc: cIswc >= 0 ? (r[cIswc] || '').trim() : '', songview: cSv >= 0 ? (r[cSv] || '').trim() : '', writers: [] };
+      if (!works[wn]) works[wn] = { workNo: wn, title: (r[cTitle] || '').trim(), regDate: cReg >= 0 ? (r[cReg] || '').trim() : '', iswc: cIswc >= 0 ? (r[cIswc] || '').trim() : '', writers: [] };
       if (cWP >= 0 && (r[cWP] || '').trim() === 'W' && cPart >= 0) works[wn].writers.push((r[cPart] || '').trim());
     });
 
@@ -6265,8 +6228,6 @@ window.uiConfirm = function (message) {
       matchedWns[s.workNo] = true;
       if (w.iswc && (s.iswc || '').toUpperCase() !== w.iswc.toUpperCase())
         bmiChanges.push({ idx: i, field: 'iswc', label: 'ISWC', from: s.iswc, to: w.iswc });
-      if (w.songview && (s.songview || '').toLowerCase() !== w.songview.toLowerCase())
-        bmiChanges.push({ idx: i, field: 'songview', label: 'Songview', from: s.songview, to: w.songview });
       if (w.regDate && bmiNormDate(s.regDate) !== bmiNormDate(w.regDate))
         bmiChanges.push({ idx: i, field: 'regDate', label: 'Reg date', from: s.regDate, to: bmiNormDate(w.regDate) });
       if (w.title && (s.regTitle || '').toUpperCase() !== w.title.toUpperCase())
