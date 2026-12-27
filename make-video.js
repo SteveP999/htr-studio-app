@@ -33,7 +33,7 @@
     upper: true, ori: 'h', vRows: 1, align: 'center', posX: 50, posY: 80, offset: 0, maxHold: 10,
     crossfade: 1, transition: 'dissolve', endFade: 4, endHold: 2, introHold: 0, kenburns: true, linePos: {}, lineSize: {}, stress: {}, lineStyle: {},
     logoPos: 'br', logoSize: 10, logoOpacity: 100,
-    cv: false, cvIn: 2.5, cvX: 2, cvLogo: true, cvLogoLen: 4, // album art opens and closes the video
+    cv: false, cvGone: null, cvBack: null, cvIn: 2.5, cvX: 2, cvLogo: true, cvLogoLen: 4, // album art opens and closes the video
     viz: false
   };
   Object.keys(Z.DEF).forEach((k) => { if (!(k in DEF)) DEF[k] = Z.DEF[k]; });
@@ -347,11 +347,13 @@
     if (!S.cfg.cv || S.cfg.viz || !S.total || (S.rec && S.rec.names)) return null; // hooks are their own short clips
     const c = S.cfg, L = S.lines, t0 = -(c.introHold || 0), o = { t0: t0 };
     const first = L.length ? L[0].start - (c.offset || 0) : null, z = L.length ? L[L.length - 1] : null;
-    if (first != null && first - t0 >= 1.2) { // sung right away = no room for an opening
+    if (c.cvGone != null && c.cvGone > t0 + 0.3) { o.out1 = c.cvGone; o.out0 = Math.max(t0, o.out1 - c.cvX); o.fade = Math.min(c.cvIn, (o.out0 - t0) * 0.6); }
+    else if (first != null && first - t0 >= 1.2) { // sung right away = no room for an opening
       o.out1 = first - 0.2; o.out0 = Math.max(t0 + (o.out1 - t0) * 0.35, o.out1 - c.cvX);
       o.fade = first - t0 < 5 ? 0 : Math.min(c.cvIn, (o.out0 - t0) * 0.6);
     }
     let last = z ? (z.sung != null ? z.sung + 0.3 : Math.min(z.end, z.start + c.maxHold)) - (c.offset || 0) : S.total - c.cvX - 3;
+    if (c.cvBack != null) last = c.cvBack; // set by hand
     last = clamp(last, 0, S.total); o.back0 = last; o.back1 = last + c.cvX;
     const lg = c.cvLogo && okImg2(AUTO.logo) ? c.cvLogoLen : 0;
     o.need = clamp(o.back1 + 2.5 + lg - S.total, 0, 12);                 // extra seconds after the song so the ending isn't rushed
@@ -397,6 +399,7 @@
   }
   function storyNote() {
     renderBasics(); const e = $('mvCvNote'); if (!e) return; const o = storyTimes();
+    [['mvCvGone', 'cvGone', 'out1'], ['mvCvBack', 'cvBack', 'back0']].forEach(([id, k, t]) => { const i = $(id); if (document.activeElement !== i) i.value = S.cfg[k] != null ? fmtT(S.cfg[k]) : ''; i.placeholder = o && o[t] != null ? fmtT(o[t]) : 'auto'; });
     $('mvCvBox').classList.toggle('hidden', !S.cfg.cv); $('mvCv').checked = !!S.cfg.cv; $('mvCvLogo').checked = !!S.cfg.cvLogo;
     e.textContent = !o ? '' : !S.lines.length ? 'Time the lyrics first and this lines itself up.' : (o.out1 != null ? 'Album art until ' + fmtT(o.out1) : 'Sung right away, so no opening art') + ' \u00b7 lyrics \u00b7 album art back at ' + fmtT(o.back0) + (o.logo0 != null ? ' \u00b7 logo at ' + fmtT(o.logo0) : '') + (o.need > (S.cfg.endHold || 0) ? ' \u00b7 runs ' + o.need.toFixed(1) + 's past the song so the ending has room' : '');
   }
@@ -1135,6 +1138,8 @@
           <label class="mv-chk" style="margin-top:8px"><input type="checkbox" id="mvCv"> <b>Album art opens and closes the video</b></label>
           <div id="mvCvBox" class="hidden" style="border-left:3px solid var(--warn);padding:2px 0 4px 10px;margin-bottom:10px">
             <div class="mv-dim">Album art first, then it dissolves to your background just before the first word. When the singing ends the art comes back, then the logo. It times itself from the lyrics.</div>
+            <div class="mv-row"><span style="flex:1;font-size:13px">Art is gone by</span><input class="mv-bgt" id="mvCvGone" title="M:SS. Blank = just before the first word"><button class="btn btn-ghost mv-sm" data-cvnow="cvGone" title="Use the spot where the song is right now">Here</button><button class="mv-ib" data-cvauto="cvGone" title="Back to automatic">&#8634;</button></div>
+            <div class="mv-row"><span style="flex:1;font-size:13px">Art starts coming back at</span><input class="mv-bgt" id="mvCvBack" title="M:SS. Blank = when the last word ends"><button class="btn btn-ghost mv-sm" data-cvnow="cvBack" title="Use the spot where the song is right now">Here</button><button class="mv-ib" data-cvauto="cvBack" title="Back to automatic">&#8634;</button></div>
             ${slider('cvIn')}${slider('cvX')}
             <label class="mv-chk"><input type="checkbox" id="mvCvLogo"> Finish on the Hello Texas Records logo</label>
             ${slider('cvLogoLen')}
@@ -1150,9 +1155,9 @@
           ${seg('transition', [['dissolve', 'Dissolve'], ['fade', 'Fade (black)']])}
           ${slider('crossfade')}
           <label class="mv-chk"><input type="checkbox" id="mvKen"> Slow zoom on still images</label>
-          <span class="mv-lab">End card <span id="mvEndName" style="text-transform:none;letter-spacing:0"></span></span>
+          <span class="mv-lab">Extra end card, optional <span id="mvEndName" style="text-transform:none;letter-spacing:0"></span></span>
           <div class="mv-row"><input id="mvEndLink" placeholder="Dropbox link&hellip;"><label class="btn btn-ghost mv-sm mv-file">Pick&hellip;<input type="file" id="mvEndFile" accept="image/*,video/*"></label><button class="btn btn-ghost mv-sm" id="mvEndClear" title="Remove end card">&#10005;</button></div>
-          ${slider('endFade')}${slider('endHold')}${slider('introHold')}
+          <div class="mv-dim">Not needed when the album art closes the video.</div><div id="mvEndFadeBox">${slider('endFade')}</div>${slider('endHold')}${slider('introHold')}
           <span class="mv-lab">Logo overlay <span id="mvLogoName"></span></span>
           <div class="mv-dim" style="margin:2px 2px 4px">Covers a corner watermark (e.g. Gemini) with your own logo, the whole video through.</div>
           <div class="mv-row"><input id="mvLogoLink" placeholder="Dropbox link&hellip;"><label class="btn btn-ghost mv-sm mv-file">Pick&hellip;<input type="file" id="mvLogoFile" accept="image/*"></label><button class="btn btn-ghost mv-sm" id="mvLogoClear" title="Remove logo overlay">&#10005;</button></div>
@@ -1616,7 +1621,7 @@
   }
   function renderEnd() {
     const el = $('mvEndName'); if (!el) return;
-    const e = S.end[S.fmt];
+    const e = S.end[S.fmt]; $('mvEndFadeBox').classList.toggle('hidden', !e); // only means something with an end card in
     el.innerHTML = e ? '&mdash; ' + esc(e.name) + (!e.url ? pickNote(e) : e.err ? ' <span class="mv-warn">(can\u2019t load)</span>' : '') : '<span class="mv-dim">(none)</span>';
   }
   function renderLogo() {
@@ -2642,6 +2647,12 @@
     $('mvLogoLink').onchange = function () { if (addLogoLink(this.value)) this.value = ''; };
     $('mvLogoFile').onchange = function () { addLogoFile(this.files[0]); this.value = ''; };
     $('mvCv').onchange = function () { S.cfg.cv = this.checked; S.dirty = true; if (this.checked) folderFill(); syncControls(); renderBg(); };
+    [['mvCvGone', 'cvGone'], ['mvCvBack', 'cvBack']].forEach(([id, k]) => {
+      const put = (v) => { S.cfg[k] = v == null || isNaN(v) ? null : v; S.dirty = true; syncControls(); }, i = $(id);
+      i.onchange = () => { const v = i.value.trim() ? parseT(i.value) : null; i.blur(); put(v); }; i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } };
+      document.querySelector('[data-cvnow="' + k + '"]').onclick = () => put(Math.round((audio.currentTime || 0) * 10) / 10);
+      document.querySelector('[data-cvauto="' + k + '"]').onclick = () => put(null);
+    });
     $('mvCvLogo').onchange = function () { S.cfg.cvLogo = this.checked; S.dirty = true; syncControls(); };
     $('mvLogoClear').onclick = () => { S.logo[S.fmt] = null; S.dirty = true; renderLogo(); };
     wireBasics(); wireWords();
