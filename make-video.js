@@ -91,7 +91,7 @@
 
   // ---------- state ----------
   const S = {
-    songs: null, song: null, lines: [], total: 0, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', preOff: null, sq: null,
+    songs: null, song: null, lines: [], total: 0, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', preOff: null, sq: null, lay: {}, auto: null,
     fmt: '16', move: 'all', pick: -1, shown: -1, dir: null, dirFiles: [], lyricsOn: true, out: '16', rec: null, dirty: false,
     hits: [], block: null, drag: null, seeking: false, audioName: '', ev: [], sel: null, tsDirty: false, tsHist: [], hooks: []
   };
@@ -733,7 +733,7 @@
     drawEnd(ctx, fmt, t, W, H);
     drawStory(ctx, fmt, t, bgT != null ? bgT : t, W, H, totalOverride);
     { const o = storyTimes(); if (!o || o.logo0 == null || t < o.logo0) drawLogo(ctx, fmt, W, H); }
-    if (lyrics) drawLyrics(ctx, t + S.cfg.offset, W, H, record);
+    if (lyrics) layDraw(fmt, () => drawLyrics(ctx, t + S.cfg.offset, W, H, record));
     else if (record) { S.hits = []; S.block = null; S.shown = lineAt(t + S.cfg.offset); }
   }
 
@@ -1256,9 +1256,11 @@
             <button class="btn btn-ghost mv-sm" id="mvTest" title="Records only the first 20 seconds">Quick test (20s)</button>
           </div>
           <button class="btn btn-red mv-go" id="mvGo">&#127916; Make Video</button>
+          <button class="btn btn-blue mv-sm" id="mvVizBoth" style="width:100%;margin-top:8px" title="Uses the Visualizer look you picked. Your lyric video settings aren\u2019t touched.">Make both visualizers (16x9 + 9x16)</button>
+          <button class="btn btn-ghost mv-sm" id="mvAllFour" style="width:100%;margin-top:8px" title="Lyric 16x9, lyric 9x16, visualizer 16x9, visualizer 9x16">Make all four: lyric videos + visualizers</button>
           <button class="btn btn-ghost mv-sm hidden" id="mvCancel" style="width:100%;margin-top:8px">Cancel render</button>
           <div class="mv-prog hidden" id="mvProg"><div></div></div>
-          <div class="mv-dim" id="mvRenderMsg" style="margin-top:8px">Records in real time &mdash; a 3-minute song takes about 3 minutes. Saves into your picked folder, or downloads.</div>
+          <div class="mv-dim" id="mvRenderMsg" style="margin-top:8px">Records in real time &mdash; a 3-minute song takes about 3 minutes a video. Saves into your picked folder, or downloads.</div>
         </div>
       </div>
     </div>
@@ -1344,7 +1346,12 @@
     const k = tgtKey();
     document.querySelector('#view-mkvideo [data-show="size"]').previousElementSibling.textContent = (S.move === 'line' ? (k ? 'Caption size (this line)' : 'Caption size (pick a line)') : 'Caption size (all lines)');
   }
+  // where the lyrics sit and how big they are belongs to each shape; fonts, colors and everything else are shared
+  const LAY = ['size', 'posX', 'posY', 'linePos', 'lineSize', 'ori', 'vRows', 'align'];
+  const layGet = () => { const o = {}; LAY.forEach((k) => { o[k] = S.cfg[k]; }); return o; };
+  function layDraw(fmt, fn) { const L = fmt !== S.fmt && S.lay[fmt]; if (!L) return fn(); const keep = layGet(); Object.assign(S.cfg, L); try { fn(); } finally { Object.assign(S.cfg, keep); } }
   function setFmt(f) {
+    if (S.fmt !== f && S.song && !S.looksMode) { S.lay[S.fmt] = clone(layGet()); if (S.lay[f]) Object.assign(S.cfg, clone(S.lay[f])); S.fmt = f; if (built) { renderLines(); syncControls(); } }
     S.fmt = f;
     const [W, H] = SIZES[f]; cv.width = W * PREVIEW_SCALE; cv.height = H * PREVIEW_SCALE;
     cv.classList.toggle('v', f === '9'); document.querySelector('#view-mkvideo .mv-left').classList.toggle('tall', f === '9');
@@ -1381,7 +1388,7 @@
   }
   // ---------- lyric edits (saved back to data/lyrics/<song>-timestamps.txt) ----------
   function evById(id) { return S.ev.find((e) => e.id === +id); }
-  function tsPush() { S.tsHist.push(JSON.stringify({ ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle, wj: S.wjs })); if (S.tsHist.length > 100) S.tsHist.shift(); }
+  function tsPush() { S.tsHist.push(JSON.stringify({ ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle, wj: S.wjs, lay: S.lay, fmt: S.fmt })); if (S.tsHist.length > 100) S.tsHist.shift(); }
   function tsCommit() {
     // carry per-line looks (position / size / stressed words / style overrides) over to the edited line's new key
     const oldK = {}; S.lines.forEach((L) => { oldK[L.evId] = L; });
@@ -1395,6 +1402,7 @@
       if (c.lineStyle[o.key]) lst[L.key] = c.lineStyle[o.key];
       Object.keys(c.stress).forEach((k) => { const cut = k.lastIndexOf(':'); if (k.slice(0, cut) === o.key && +k.slice(cut + 1) < L.words.length) st[L.key + ':' + k.slice(cut + 1)] = c.stress[k]; });
     });
+    const oth = S.lay[S.fmt === '16' ? '9' : '16']; if (oth) { const p2 = {}, s2 = {}; S.lines.forEach((L) => { const o = oldK[L.evId]; if (!o) return; if ((oth.linePos || {})[o.key]) p2[L.key] = oth.linePos[o.key]; if ((oth.lineSize || {})[o.key] != null) s2[L.key] = oth.lineSize[o.key]; }); oth.linePos = p2; oth.lineSize = s2; }
     c.linePos = lp; c.lineSize = ls; c.stress = st; c.lineStyle = lst; renderBg();
     S.tsDirty = true; S.dirty = true; S.shown = -1; S._marked = null;
     renderLines(); syncControls();
@@ -1402,7 +1410,8 @@
   function tsUndo() {
     if (!S.tsHist.length) return toast('Nothing to undo', true);
     const h = JSON.parse(S.tsHist.pop());
-    S.ev = h.ev; S.cfg.linePos = h.lp; S.cfg.lineSize = h.ls; S.cfg.stress = h.st; S.cfg.lineStyle = h.lst || {};
+    S.ev = h.ev; if (h.lay) { const o = S.fmt === '16' ? '9' : '16', L = h.fmt === S.fmt ? h.lay[o] : { linePos: h.lp, lineSize: h.ls }; if (S.lay[o] && L) Object.assign(S.lay[o], { linePos: L.linePos, lineSize: L.lineSize }); if (h.fmt !== S.fmt) { h.lp = (h.lay[S.fmt] || S.cfg).linePos; h.ls = (h.lay[S.fmt] || S.cfg).lineSize; } }
+    S.cfg.linePos = h.lp; S.cfg.lineSize = h.ls; S.cfg.stress = h.st; S.cfg.lineStyle = h.lst || {};
     if ('wj' in h) { if (JSON.stringify(h.wj) !== JSON.stringify(S.wjs)) S.wDirty = true; S.wjs = h.wj; S.flat = h.wj ? flatWords(h.wj) : null; }
     S.lines = deriveLines(S.ev); S.tsDirty = true; renderLines(); syncControls();
   }
@@ -1723,12 +1732,12 @@
     $('mvSaved').innerHTML = '<option value="">Saved videos (' + L.length + ')\u2026</option>' + L.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.title + ' \u2014 ' + ((arts.find((a) => a.id === s.artistId) || {}).name || s.artistId)) + '</option>').join('');
   }
   async function pickSong(id) {
-    if (S.rec) { toast('Finish or cancel the render first', true); $('mvSong').value = S.song ? S.song.id : ''; return; }
+    if (S.rec || S.auto) { toast('Finish or cancel the render first', true); $('mvSong').value = S.song ? S.song.id : ''; return; }
     if ((S.dirty || S.tsDirty) && S.song && S.song.id !== id && !confirm('Unsaved ' + (S.tsDirty ? 'lyric edits and ' : '') + 'video setup changes for "' + S.song.title + '" will be lost. Switch songs anyway?')) { $('mvSong').value = S.song.id; return; }
     const song = S.songs.find((s) => s.id === id); if (!song) return;
     const b = B();
     audio.pause(); allItems().forEach((it) => { if (it.el && it.el.pause) it.el.pause(); });
-    Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', sq: null, dirty: false, total: 0, hooks: [] });
+    Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', sq: null, lay: {}, dirty: false, total: 0, hooks: [] });
     H.sel = null; H.play = null; H.baseKey = ''; H.v0 = 0; H.v1 = 0;
     $('mvSongName').textContent = '\u2014 ' + song.title;
     const src = dbx(b.audioOf(song));
@@ -1748,6 +1757,7 @@
       if (!S.looksMode) { S.cfg = Object.assign(clone(DEF), clone(look), p.cfg || {}); if (own && S.cfg.viz) Object.assign(S.cfg, clone(own)); }
       ['16', '9'].forEach((k) => { S.bg[k] = ((p.bg && p.bg[k]) || []).map(itemFrom); S.end[k] = p.end && p.end[k] ? itemFrom(p.end[k]) : null; S.logo[k] = p.logo && p.logo[k] ? itemFrom(p.logo[k]) : null; S.cover[k] = p.cover && p.cover[k] ? itemFrom(p.cover[k]) : null; });
       S.sq = p.sq ? itemFrom(p.sq) : null;
+      if (!S.looksMode && p.lay) { S.lay = p.lay; if (p.fmt && p.fmt !== S.fmt) { S.lay[p.fmt] = clone(layGet()); if (S.lay[S.fmt]) Object.assign(S.cfg, clone(S.lay[S.fmt])); } }
       S.hooks = (Array.isArray(p.hooks) ? p.hooks : []).filter((h) => h && HK[h.type]).map((h) => Object.assign({ id: ++_uid, on: true }, h));
       bits.push([true, 'saved video setup loaded']);
     } catch (e) { bits.push([true, 'new video setup']); if (!S.looksMode) S.cfg.cv = true; }
@@ -1766,7 +1776,8 @@
       for (const it of allItems()) if (!it.src && !it.file && it.url) { say('Saving ' + it.name + '\u2026'); try { if (!(await keepFile(it))) big.push(it.name + ' is too big to store'); } catch (e) { big.push(it.name + ' didn\u2019t upload (' + e.message + ')'); } }
     } finally { $('mvSave').disabled = false; say(''); S.saving = false; }
     if (S.song !== song) return;
-    const data = { version: 1, song: S.song.id, updated: new Date().toISOString(), cfg: S.cfg,
+    S.lay[S.fmt] = clone(layGet());
+    const data = { version: 1, fmt: S.fmt, lay: S.lay, song: S.song.id, updated: new Date().toISOString(), cfg: S.cfg,
       bg: { '16': S.bg['16'].map(pack), '9': S.bg['9'].map(pack) }, end: { '16': pack(S.end['16']), '9': pack(S.end['9']) },
       logo: { '16': pack(S.logo['16']), '9': pack(S.logo['9']) }, cover: { '16': pack(S.cover['16']), '9': pack(S.cover['9']) }, sq: pack(S.sq),
       hooks: S.hooks.map((h) => ({ type: h.type, start: h.start, len: h.len, n: h.n, on: h.on !== false, done: h.done || null })) };
@@ -1967,6 +1978,23 @@
     startClock();
     return new Promise((res) => { S.rec.done = res; });
   }
+  // several videos from one click, one after the other (one at a time so nothing gets starved and loses its ending)
+  async function makeSet(jobs) {
+    if (S.rec || S.auto) return; if (!S.song) return toast('Pick a song first', true);
+    const was = { viz: S.cfg.viz, out: S.out }, cfg = S.cfg, song = S.song, done = []; S.auto = { n: 0, of: jobs.length };
+    ['mvVizBoth', 'mvAllFour'].forEach((id) => { $(id).disabled = true; });
+    let stopped = false;
+    try {
+      for (const j of jobs) {
+        S.auto.n++; S.auto.what = (j.viz ? 'visualizer ' : 'lyric video ') + (j.fmt === '16' ? '16x9' : '9x16'); S.cfg.viz = j.viz; S.out = j.fmt; syncControls();
+        const res = await makeVideo(0, { label: S.auto.n + ' of ' + jobs.length + ': ' + S.auto.what }); if (!res || res.cancel) { stopped = true; break; }
+        done.push.apply(done, res.msgs); await wait(700);
+      }
+    } catch (e) { stopped = true; toast('Stopped: ' + e.message, true); }
+    S.auto = null; if (S.cfg === cfg) { cfg.viz = was.viz; } S.out = was.out; ['mvVizBoth', 'mvAllFour'].forEach((id) => { $(id).disabled = false; }); syncControls();
+    if (done.length) $('mvRenderMsg').innerHTML = done.join('<br>'); if (!stopped) toast('All ' + jobs.length + ' videos are done');
+    if (done.length && S.song === song) saveSetup();
+  }
   async function finishRender() {
     const R = S.rec; if (!R || R.finishing) return; R.finishing = true;
     stopClock();
@@ -1997,8 +2025,8 @@
       }
     }
     $('mvRenderMsg').innerHTML = msgs.join('<br>') + (R.hidden ? '<br><span class="mv-warn">&#9888; This tab was hidden for part of the render. Give the video a quick watch \u2014 if a background video froze anywhere, re-render with the tab showing.</span>' : '');
-    if (!R.names) toast(R.limit ? 'Test clip done' : 'Video done');
-    if (R.full && !R.names) saveSetup(); // anything you made a video of can be reopened and changed
+    if (!R.names && !S.auto) toast(R.limit ? 'Test clip done' : 'Video done');
+    if (R.full && !R.names && !S.auto) saveSetup(); // anything you made a video of can be reopened and changed
     hkRenderList();
     if (R.done) R.done({ cancel: false, msgs: msgs });
   }
@@ -2616,6 +2644,8 @@
     $('mvCvLogo').onchange = function () { S.cfg.cvLogo = this.checked; S.dirty = true; syncControls(); };
     $('mvLogoClear').onclick = () => { S.logo[S.fmt] = null; S.dirty = true; renderLogo(); };
     wireBasics(); wireWords();
+    $('mvVizBoth').onclick = () => makeSet([{ viz: true, fmt: '16' }, { viz: true, fmt: '9' }]);
+    $('mvAllFour').onclick = () => makeSet([{ viz: false, fmt: '16' }, { viz: false, fmt: '9' }, { viz: true, fmt: '16' }, { viz: true, fmt: '9' }]);
     $('mvSave').onclick = () => saveSetup();
     $('mvSaved').onchange = function () { const s = S.songs.find((x) => x.id === this.value); this.value = ''; if (!s || S.rec) return; $('mvArtist').value = s.artistId; fillSongs(); $('mvSong').value = s.id; pickSong(s.id); };
     wireGrip();
