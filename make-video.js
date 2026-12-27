@@ -791,7 +791,8 @@
       const msg = (R.label ? R.label + ' \u2014 ' : '') + 'Recording ' + fmtS(vt) + ' / ' + fmtS(lim) + ' \u2014 you can switch windows, just don\u2019t close this tab.';
       $('mvRenderMsg').textContent = msg;
       if (R.label && $('hkNow')) $('hkNow').textContent = msg;
-      if (vt >= lim - 0.02) finishRender();
+      const dead = !R.finishing && R.t0 != null && R.list.find((r) => r.rec.state === 'inactive' || Date.now() - r.last > 20000); if (dead) { R.fail = (dead.why || 'the browser\u2019s recorder quit') + ' at ' + fmtS(vt); console.warn('render stopped', R.fail); finishRender(); }
+      else if (vt >= lim - 0.02) finishRender();
     } else if (H.play && (audio.paused || audio.currentTime >= H.play.end - 0.03)) {
       if (!audio.paused) audio.pause();
       H.play = null; hkRenderList();
@@ -1677,16 +1678,26 @@
   }
 
   // ---------- folder ----------
+  // each song remembers its own folder on this computer
+  const dirDb = (fn) => new Promise((res) => { try { const q = indexedDB.open('htr-folders', 1); q.onupgradeneeded = () => q.result.createObjectStore('d'); q.onerror = () => res(null); q.onsuccess = () => { try { const x = fn(q.result.transaction('d', 'readwrite').objectStore('d')); x.onsuccess = () => res(x.result); x.onerror = () => res(null); } catch (e) { res(null); } }; } catch (e) { res(null); } });
+  const dirLabel = () => { $('mvFolderName').innerHTML = S.dir ? '&#128193; <b>' + esc(S.dir.name) + '</b> &mdash; finished videos save here.' : S.dirWas ? 'Last time: <b>' + esc(S.dirWas.name) + '</b>. Click to use it again.' : 'Pick the song\u2019s folder and finished videos save right into it.'; $('mvFolderBtn').innerHTML = !S.dir && S.dirWas ? '&#128193; Use \u201c' + esc(S.dirWas.name) + '\u201d' : S.dir ? '&#128193; Change folder' : '&#128193; Pick song folder'; };
+  async function useDir(h) {
+    const files = []; for await (const [name, fh] of h.entries()) if (fh.kind === 'file' && MEDIA.test(name) && !OUTPUT.test(name)) files.push({ name: name, get: () => fh.getFile() });
+    S.dir = h; S.dirWas = null; S.dirFiles = files; dirLabel(); if (S.song) dirDb((d) => d.put(h, S.song.id));
+  }
+  async function dirFor(song) { // on picking a song: never carry the last song's folder over
+    S.dir = null; S.dirFiles = []; S.dirWas = null; const h = await dirDb((d) => d.get(song.id)); if (S.song !== song) return;
+    if (h) { try { if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') await useDir(h); else S.dirWas = h; } catch (e) { S.dirWas = null; } } dirLabel();
+  }
+  async function folderReady() { if (!S.dir) await pickFolder(); return !!S.dir; }
   async function pickFolder() {
+    if (S.dirWas && !S.dir) { const h = S.dirWas; try { if ((await h.requestPermission({ mode: 'readwrite' })) === 'granted') { await useDir(h); return afterFolder(); } } catch (e) { /* moved or renamed: pick it again */ } S.dirWas = null; dirLabel(); }
     if (!window.showDirectoryPicker) { $('mvDirInput').click(); return; }
     try {
       const h = await window.showDirectoryPicker({ id: 'htr-make-video', mode: 'readwrite' });
-      const files = [];
-      for await (const [name, fh] of h.entries()) if (fh.kind === 'file' && MEDIA.test(name) && !OUTPUT.test(name)) files.push({ name: name, get: () => fh.getFile() });
-      S.dir = h; S.dirFiles = files;
-      $('mvFolderName').innerHTML = '&#128193; <b>' + esc(h.name) + '</b> &mdash; finished videos save here.';
+      await useDir(h);
     } catch (e) { if (e.name !== 'AbortError') toast('Folder: ' + e.message, true); return; }
-    afterFolder();
+    return afterFolder();
   }
   function onDirInput(inp) { // fallback for browsers without the folder API: read-only
     S.dir = null;
@@ -1755,7 +1766,7 @@
     if (S.rec || S.auto) { toast('Finish or cancel the render first', true); $('mvSong').value = S.song ? S.song.id : ''; return; }
     if ((S.dirty || S.tsDirty) && S.song && S.song.id !== id && !confirm('Unsaved ' + (S.tsDirty ? 'lyric edits and ' : '') + 'video setup changes for "' + S.song.title + '" will be lost. Switch songs anyway?')) { $('mvSong').value = S.song.id; return; }
     const song = S.songs.find((s) => s.id === id); if (!song) return;
-    const b = B();
+    const b = B(), other = !S.song || S.song.id !== song.id;
     audio.pause(); allItems().forEach((it) => { if (it.el && it.el.pause) it.el.pause(); });
     Object.assign(S, { song: song, lines: [], pick: -1, shown: -1, cfg: clone(DEF), bg: { '16': [], '9': [] }, end: { '16': null, '9': null }, logo: { '16': null, '9': null }, cover: { '16': null, '9': null }, flat: null, sheet: '', sq: null, lay: {}, dirty: false, total: 0, hooks: [] });
     H.sel = null; H.play = null; H.baseKey = ''; H.v0 = 0; H.v1 = 0;
@@ -1782,7 +1793,7 @@
       bits.push([true, 'saved video setup loaded']);
     } catch (e) { bits.push([true, 'new video setup']); if (!S.looksMode) S.cfg.cv = true; }
     S.statusBits = bits; showStatus();
-    if (S.dirFiles.length) await afterFolder();
+    if (other) await dirFor(song); if (S.dirFiles.length) await afterFolder();
     renderLines(); renderBg(); renderEnd(); renderLogo(); syncControls();
     ensureCurrentFont(); lookNow();
     hkRenderList(); if (H.mode === 'hooks') { hkDraw(); hkAnalyze(); }
@@ -1966,8 +1977,9 @@
       const ctx = c.getContext('2d'); drawFrame(ctx, f, isFullRender ? 0 : from, 1, false, S.lyricsOn, isFullRender ? 0 : from, preTotal);
       const ms = new MediaStream([c.captureStream(30).getVideoTracks()[0], at.clone()]);
       const rec = new MediaRecorder(ms, { mimeType: mime, videoBitsPerSecond: 16000000, audioBitsPerSecond: 192000 });
-      const r = { fmt: f, ctx: ctx, rec: rec, ms: ms, chunks: [], web: null };
-      rec.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
+      const r = { fmt: f, ctx: ctx, rec: rec, ms: ms, chunks: [], web: null, last: Date.now(), cv: c };
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) { r.chunks.push(e.data); r.last = Date.now(); } };
+      rec.onerror = (e) => { r.why = (e.error && (e.error.message || e.error.name)) || 'recorder error'; };
       if (!O.fmts && $('mvWeb').checked) { // second recorder on the same frames: ~2.5 Mbps is plenty for lyric videos on a phone or laptop
         const wr = new MediaRecorder(ms, { mimeType: mime, videoBitsPerSecond: 2500000, audioBitsPerSecond: 160000 });
         r.web = { rec: wr, chunks: [] };
@@ -2002,18 +2014,21 @@
   // several videos from one click, one after the other (one at a time so nothing gets starved and loses its ending)
   async function makeSet(jobs) {
     if (S.rec || S.auto) return; if (!S.song) return toast('Pick a song first', true);
-    const was = { viz: S.cfg.viz, out: S.out }, cfg = S.cfg, song = S.song, done = []; S.auto = { n: 0, of: jobs.length };
+    if (window.showDirectoryPicker && !(await folderReady())) return toast('Pick the song folder first. Browsers block a pile of automatic downloads, so these need a folder to land in', true);
+    const was = { viz: S.cfg.viz, out: S.out }, cfg = S.cfg, song = S.song, done = [], missed = []; S.auto = { n: 0, of: jobs.length };
     ['mvVizBoth', 'mvAllFour'].forEach((id) => { $(id).disabled = true; });
     let stopped = false;
     try {
       for (const j of jobs) {
         S.auto.n++; S.auto.what = (j.viz ? 'visualizer ' : 'lyric video ') + (j.fmt === '16' ? '16x9' : '9x16'); S.cfg.viz = j.viz; S.out = j.fmt; syncControls();
-        const res = await makeVideo(0, { label: S.auto.n + ' of ' + jobs.length + ': ' + S.auto.what }); if (!res || res.cancel) { stopped = true; break; }
-        done.push.apply(done, res.msgs); await wait(700);
+        let res; for (let go = 1; go < 3; go++) { S.auto.again = go > 1; res = await makeVideo(0, { label: S.auto.n + ' of ' + jobs.length + ': ' + S.auto.what + (go > 1 ? ' (second try)' : '') }); if (!res || !res.fail || go > 1) break; await wait(4000); }
+        if (!res || res.cancel) { stopped = true; break; }
+        if (res.fail) { missed.push(S.auto.what); done.push('<span class="mv-warn">&#9888; ' + S.auto.what + ' didn\u2019t finish: ' + esc(res.fail) + '</span>'); continue; }
+        if (res.short) missed.push(S.auto.what); done.push.apply(done, res.msgs); await wait(700);
       }
     } catch (e) { stopped = true; toast('Stopped: ' + e.message, true); }
     S.auto = null; if (S.cfg === cfg) { cfg.viz = was.viz; } S.out = was.out; ['mvVizBoth', 'mvAllFour'].forEach((id) => { $(id).disabled = false; }); syncControls();
-    if (done.length) $('mvRenderMsg').innerHTML = done.join('<br>'); if (!stopped) toast('All ' + jobs.length + ' videos are done');
+    if (done.length) $('mvRenderMsg').innerHTML = done.join('<br>'); if (missed.length) toast('Done, except ' + missed.join(' and ') + '. Try those again', true); else if (!stopped) toast('All ' + jobs.length + ' videos are done');
     if (done.length && S.song === song) saveSetup();
   }
   async function finishRender() {
@@ -2022,23 +2037,25 @@
     R.recorded = AC.currentTime - (R.acStart || AC.currentTime);
     try { R.node.onended = null; R.node.stop(); } catch (e) { }
     try { R.node.disconnect(); R.listen.disconnect(); } catch (e) { }
-    const stopRec = (m) => new Promise((res) => { m.onstop = res; try { m.stop(); } catch (e) { res(); } });
+    const stopRec = (m) => new Promise((res) => { if (m.state === 'inactive') return res(); m.onstop = res; setTimeout(res, 30000); try { m.stop(); } catch (e) { res(); } }); // never wait forever on a recorder that already quit
     await Promise.all(R.list.map((r) => Promise.all([stopRec(r.rec), r.web ? stopRec(r.web.rec) : null])));
     R.list.forEach((r) => r.ms.getTracks().forEach((t) => t.stop()));
-    S.rec = null;
+    S.rec = null; R.list.forEach((r) => { r.cv.width = r.cv.height = 1; }); // hand the picture memory back right away
     audio.currentTime = 0;
     ['mvGo', 'mvTest', 'mvSave'].forEach((id) => { $(id).disabled = false; });
     $('mvCancel').classList.add('hidden'); $('mvProg').classList.add('hidden');
     if ($('hkNow')) $('hkNow').textContent = '';
     if (R.cancel) { $('mvRenderMsg').textContent = 'Render cancelled.'; if (H.queue) H.queue.cancel = true; if (R.done) R.done({ cancel: true }); hkRenderList(); return; }
+    if (R.fail) { $('mvRenderMsg').innerHTML = '<span class="mv-warn">That one stopped: ' + esc(R.fail) + '.</span>'; if (!S.auto) toast('The recording stopped: ' + R.fail + '. Try it again', true); if (R.done) R.done({ fail: R.fail }); hkRenderList(); return; }
     const msgs = [];
     setRenderMsg('Finishing \u2014 repairing the video file so it seeks and thumbnails correctly...');
     for (const r of R.list) {
       let blob = await withDuration(new Blob(r.chunks, { type: R.mime.split(';')[0] }), R.recorded);
-      blob = await remuxMp4(blob);
+      blob = await remuxMp4(blob); const short = blob._secs != null && R.recorded - blob._secs > 3 ? 'it came out ' + fmtS(blob._secs) + ' long instead of ' + fmtS(R.recorded) : '';
+      if (short && S.auto && !S.auto.again) { if (R.done) R.done({ fail: short }); hkRenderList(); return; }
       let name = R.names ? R.names[r.fmt] + '.' + R.ext : S.song.id + (R.viz ? '-visualizer' + (R.lyrics ? '' : '-nolyrics') : R.lyrics ? '-lyric' : '') + '-' + (r.fmt === '16' ? '16x9' : '9x16') + (R.limit ? '-test' : '') + '.' + R.ext;
       if (!R.names && !R.limit) name = await freeName(name); // a finished video never lands on top of an older one
-      msgs.push(await saveBlob(blob, name, R.sub) + ' <span class="mv-dim">(' + (blob.size / 1048576).toFixed(R.names ? 1 : 0) + ' MB)</span>');
+      msgs.push(await saveBlob(blob, name, R.sub) + ' <span class="mv-dim">(' + (blob.size / 1048576).toFixed(R.names ? 1 : 0) + ' MB)</span>' + (short ? ' <span class="mv-warn">&#9888; ' + short + '. Make it again.</span>' : '')); if (short) R.short = short;
       if (r.web && r.web.chunks.length) {
         let wb = await withDuration(new Blob(r.web.chunks, { type: R.mime.split(';')[0] }), R.recorded);
         wb = await remuxMp4(wb);
@@ -2046,10 +2063,10 @@
       }
     }
     $('mvRenderMsg').innerHTML = msgs.join('<br>') + (R.hidden ? '<br><span class="mv-warn">&#9888; This tab was hidden for part of the render. Give the video a quick watch \u2014 if a background video froze anywhere, re-render with the tab showing.</span>' : '');
-    if (!R.names && !S.auto) toast(R.limit ? 'Test clip done' : 'Video done');
+    if (!R.names && !S.auto) toast(R.short ? 'Saved, but ' + R.short + '. Make it again' : R.limit ? 'Test clip done' : 'Video done', !!R.short);
     if (R.full && !R.names && !S.auto) saveSetup(); // anything you made a video of can be reopened and changed
     hkRenderList();
-    if (R.done) R.done({ cancel: false, msgs: msgs });
+    if (R.done) R.done({ cancel: false, msgs: msgs, short: R.short });
   }
   // Browsers record MP4 as a stream of fragments and leave the length in the header at 0, so players show no end
   // time and a stuck progress bar (Chrome even reports just the first fragment, ~3 s). Write the real length into the
@@ -2109,8 +2126,57 @@
   // Media Player among them) can't seek the file, and a thumbnail generator reading that same broken index can
   // grab the wrong frame \u2014 that's how an end card ends up looking like it's at the front. Remux (not re-encode,
   // so this is fast and lossless) into a standard, fully-indexed MP4 with the moov box moved to the front.
+  // Browsers record MP4 in hundreds of little fragments. This rewrites the index the way a normal MP4 has it (one list up
+  // front, fast start) and points at the recorded data where it already is, so a 500 MB video never has to fit in memory.
+  async function defragMp4(blob) {
+    const rd = async (a, b) => new DataView(await blob.slice(a, b).arrayBuffer()), tag = (d, o) => String.fromCharCode(d.getUint8(o), d.getUint8(o + 1), d.getUint8(o + 2), d.getUint8(o + 3));
+    const kids = (d, a, b) => { const o = []; for (let q = a; q + 8 <= b;) { const n = d.getUint32(q); if (n < 8 || q + n > b) break; o.push({ t: tag(d, q + 4), a: q, b: q + n, c: q + 8 }); q += n; } return o; };
+    const kid = (d, x, t) => kids(d, x.c, x.b).find((k) => k.t === t), raw = (d, x) => new Uint8Array(d.buffer.slice(x.a, x.b));
+    const u64 = (d, o) => d.getUint32(o) * 4294967296 + d.getUint32(o + 4);
+    let mv = null; const moofs = [];
+    for (let q = 0; q + 8 <= blob.size;) {
+      const h = await rd(q, Math.min(blob.size, q + 16)); let n = h.getUint32(0); const t = tag(h, 4); if (n === 1) n = u64(h, 8); else if (n === 0) n = blob.size - q; if (n < 8) break;
+      if (t === 'moov') mv = await rd(q, q + n); if (t === 'moof') moofs.push({ at: q, d: await rd(q, q + n) }); q += n;
+    }
+    if (!mv || !moofs.length) return blob; // already a normal file
+    const root = { c: 8, b: mv.byteLength }, mvhd = kid(mv, root, 'mvhd'), mvex = kid(mv, root, 'mvex'), scaleOf = (d, x) => (d.getUint8(x.c) ? d.getUint32(x.c + 20) : d.getUint32(x.c + 12)), mScale = scaleOf(mv, mvhd), T = {};
+    kids(mv, root.c, root.b).filter((k) => k.t === 'trak').forEach((k) => {
+      const tk = kid(mv, k, 'tkhd'), md = kid(mv, k, 'mdia'), mf = kid(mv, md, 'minf'), id = mv.getUint32(tk.c + (mv.getUint8(tk.c) ? 20 : 12));
+      T[id] = { id: id, tkhd: raw(mv, tk), mdhd: raw(mv, kid(mv, md, 'mdhd')), hdlr: raw(mv, kid(mv, md, 'hdlr')), video: !!kid(mv, mf, 'vmhd'), minf: kids(mv, mf.c, mf.b).filter((x) => x.t !== 'stbl').map((x) => raw(mv, x)), stsd: raw(mv, kid(mv, kid(mv, mf, 'stbl'), 'stsd')),
+        scale: scaleOf(mv, kid(mv, md, 'mdhd')), S: [], C: [], t: 0, t0: null, def: [0, 0, 0] };
+    });
+    if (mvex) kids(mv, mvex.c, mvex.b).filter((x) => x.t === 'trex').forEach((x) => { const t = T[mv.getUint32(x.c + 4)]; if (t) t.def = [mv.getUint32(x.c + 12), mv.getUint32(x.c + 16), mv.getUint32(x.c + 20)]; });
+    const parts = []; let len = 0;
+    moofs.forEach((m) => { const d = m.d; let run = 0; kids(d, 8, d.byteLength).filter((x) => x.t === 'traf').forEach((tr) => {
+      const th = kid(d, tr, 'tfhd'), fl = d.getUint32(th.c) & 0xffffff, t = T[d.getUint32(th.c + 4)]; if (!t) throw new Error('unknown track'); let o = th.c + 8, base = m.at; const def = t.def.slice();
+      if (fl & 1) { base = u64(d, o); o += 8; } if (fl & 2) o += 4; if (fl & 8) { def[0] = d.getUint32(o); o += 4; } if (fl & 16) { def[1] = d.getUint32(o); o += 4; } if (fl & 32) def[2] = d.getUint32(o);
+      const td = kid(d, tr, 'tfdt'); if (td) { const v = d.getUint8(td.c) ? u64(d, td.c + 4) : d.getUint32(td.c + 4); if (t.t0 == null) { t.t0 = v; t.t = v; } else if (v !== t.t && t.S.length) { const z = t.S[t.S.length - 1], n = Math.max(0, z.d + v - t.t); t.t += n - z.d; z.d = n; } }
+      kids(d, tr.c, tr.b).filter((x) => x.t === 'trun').forEach((x) => {
+        const f = d.getUint32(x.c) & 0xffffff, v = d.getUint8(x.c), n = d.getUint32(x.c + 4); let q = x.c + 8, at = run || base; if (f & 1) { at = base + d.getInt32(q); q += 4; } let first = null; if (f & 4) { first = d.getUint32(q); q += 4; } let bytes = 0;
+        for (let i = 0; i < n; i++) { const e = { d: def[0], n: def[1], c: 0 }; let g = i === 0 && first != null ? first : def[2]; if (f & 0x100) { e.d = d.getUint32(q); q += 4; } if (f & 0x200) { e.n = d.getUint32(q); q += 4; } if (f & 0x400) { g = d.getUint32(q); q += 4; } if (f & 0x800) { e.c = v ? d.getInt32(q) : d.getUint32(q); q += 4; } e.k = !(g & 0x10000); t.S.push(e); t.t += e.d; bytes += e.n; }
+        run = at + bytes; if (run > blob.size) throw new Error('cut short'); if (!n) return; t.C.push({ o: len, n: n }); len += bytes; const z = parts[parts.length - 1]; if (z && z[1] === at) z[1] = run; else parts.push([at, run]);
+      });
+    }); });
+    const L = Object.values(T).filter((t) => t.S.length); if (!L.length || len > 4e9) throw new Error('nothing to index');
+    const w32 = (a) => { const u = new Uint8Array(a.length * 4), d = new DataView(u.buffer); a.forEach((x, i) => d.setUint32(i * 4, x >>> 0)); return u; };
+    const box = (t, ...c) => { const n = c.reduce((a, x) => a + x.length, 8), u = new Uint8Array(n); new DataView(u.buffer).setUint32(0, n); for (let i = 0; i < 4; i++) u[4 + i] = t.charCodeAt(i); let q = 8; c.forEach((x) => { u.set(x, q); q += x.length; }); return u; };
+    const rle = (S, k) => { const o = []; S.forEach((e) => { const z = o.length; if (z && o[z - 1] === (e[k] >>> 0)) o[z - 2]++; else o.push(1, e[k] >>> 0); }); return o; };
+    const dur = (u, off0, off1, v) => { const c = u.slice(), d = new DataView(c.buffer); if (c[8]) { d.setUint32(off1, Math.floor(v / 4294967296)); d.setUint32(off1 + 4, v >>> 0); } else d.setUint32(off0, v); return c; };
+    const start = Math.min.apply(null, L.map((t) => (t.t0 || 0) / t.scale)); L.forEach((t) => { t.len = t.S.reduce((a, e) => a + e.d, 0); t.wait = Math.round(((t.t0 || 0) / t.scale - start) * mScale); t.show = Math.round(t.len / t.scale * mScale); });
+    const total = Math.max.apply(null, L.map((t) => t.wait + t.show));
+    const moov = (shift) => box('moov', dur(raw(mv, mvhd), 24, 32, total), ...L.map((t) => {
+      const cto = t.S.some((e) => e.c), lead = cto ? Math.max(0, Math.min.apply(null, t.S.slice(0, 40).reduce((a, e) => { a.push(a.t + e.c); a.t += e.d; return a; }, Object.assign([], { t: 0 })))) : 0, stsc = []; t.C.forEach((c, i) => { if (!i || c.n !== t.C[i - 1].n) stsc.push(i + 1, c.n, 1); });
+      return box('trak', dur(t.tkhd, 28, 36, t.wait + t.show), ...(t.wait || lead ? [box('edts', box('elst', w32([0, t.wait ? 2 : 1].concat(t.wait ? [t.wait, 0xffffffff, 0x10000] : [], [t.show, lead, 0x10000]))))] : []),
+        box('mdia', dur(t.mdhd, 24, 32, t.len), t.hdlr, box('minf', ...t.minf, box('stbl', t.stsd, box('stts', w32([0, rle(t.S, 'd').length / 2].concat(rle(t.S, 'd')))), ...(cto ? [box('ctts', w32([0x1000000, rle(t.S, 'c').length / 2].concat(rle(t.S, 'c'))))] : []),
+          ...(t.video && t.S.some((e) => !e.k) ? [box('stss', w32([0, t.S.filter((e) => e.k).length].concat(t.S.reduce((a, e, i) => { if (e.k) a.push(i + 1); return a; }, []))))] : []),
+          box('stsc', w32([0, stsc.length / 3].concat(stsc))), box('stsz', w32([0, 0, t.S.length].concat(t.S.map((e) => e.n)))), box('stco', w32([0, t.C.length].concat(t.C.map((c) => c.o + shift))))))));
+    }));
+    const ftyp = box('ftyp', new TextEncoder().encode('isom\u0000\u0000\u0002\u0000isomiso2avc1mp41')), head = ftyp.length + moov(0).length + 8, mdat = w32([len + 8, 0x6d646174]);
+    const out = new Blob([ftyp, moov(head), mdat].concat(parts.map((x) => blob.slice(x[0], x[1]))), { type: 'video/mp4' }); out._secs = Math.min.apply(null, L.map((t) => (t.wait / mScale) + t.len / t.scale)); return out;
+  }
   async function remuxMp4(blob) {
     if (!/mp4/.test(blob.type)) return blob;
+    try { return await defragMp4(blob); } catch (e) { console.warn('mp4 index rebuild failed', e); if (blob.size > 300 * 1048576) return blob; } // too big for the old way: keep it as recorded
     try {
       const ff = await ensureFFmpeg();
       const buf = new Uint8Array(await blob.arrayBuffer());
@@ -2135,12 +2201,13 @@
         const dir = sub ? await S.dir.getDirectoryHandle(sub, { create: true }) : S.dir;
         const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable();
         await w.write(blob); await w.close();
+        if ((await (await dir.getFileHandle(name)).getFile()).size !== blob.size) throw new Error('the saved file came up short');
         return '&#10003; Saved <b>' + esc(name) + '</b> into ' + esc(S.dir.name + (sub ? '/' + sub : ''));
       } catch (e) { console.warn('folder save failed, downloading instead', e); }
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 120000);
-    return '&#10003; Downloaded <b>' + esc(name) + '</b>';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1800000);
+    return '&#8595; Sent <b>' + esc(name) + '</b> to your Downloads folder';
   }
 
   // ---------- hooks: short clips for TikTok / Reels / Shorts, cut from the same render engine ----------
@@ -2518,7 +2585,7 @@
       const h = list[i], d = HK[h.type], names = {};
       fmts.forEach((f) => { names[f] = S.song.id + (S.cfg.viz ? '-visualizer' : '') + '-hook-' + h.type + '-' + h.n + '-' + (f === '16' ? '16x9' : '9x16'); });
       const res = await makeVideo(h.len, { from: h.start, fmts: fmts, names: names, sub: 'Hooks', fade: $('hkFade').checked, label: 'Hook ' + (i + 1) + ' of ' + list.length + ' · ' + d.name + ' ' + h.n, quiet: true });
-      if (!res || res.cancel) break;
+      if (!res || res.cancel || res.fail) break;
       h.done = { start: h.start, len: h.len }; S.dirty = true; H.queue.made++;
       log.push('<b>' + d.name + ' ' + h.n + '</b>: ' + res.msgs.join(' &middot; '));
       $('hkMsg').innerHTML = log.join('<br>');
@@ -2795,5 +2862,5 @@
     document.querySelector('#view-mkvideo .mv-left').scrollIntoView(); window.scrollBy(0, -(parseFloat(getComputedStyle($('view-mkvideo')).getPropertyValue('--mvTop')) || 0));
     const pn = document.querySelector('#mvLines .mv-wp'); if (pn) $('mvLines').scrollTop = pn.previousElementSibling.offsetTop - 4;
   }
-  window.MV = { openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio };
+  window.MV = { openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4 };
 })();
