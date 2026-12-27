@@ -4289,6 +4289,7 @@ window.uiConfirm = function (message) {
         + '<input data-edx="' + i + '" value="' + l.text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '" title="Fix the words right here, then press Enter. Shift+Enter splits the line at the cursor" style="flex:1;min-width:120px;padding:6px 8px;background:transparent;border-color:transparent;color:' + (l.marker ? '#e0a952' : '#e8e8e8') + '">'
         + lineDur
         + (!l.marker && edLow.some((x) => Math.abs(x - l.t) < 0.11) ? '<span style="color:#e0a952;font-size:12px;white-space:nowrap" title="Hard to hear, so this one is a best guess. Play it and see.">check me</span>' : '')
+        + (l.marker || !edCanSave ? '' : '<button class="btn btn-ghost" style="padding:2px 8px;color:#e0a952;border-color:#6b5327" title="Move single words, tap them in, or take out a pause. Opens this line in Make Video" onclick="window.edWordsOpen(' + i + ')">words</button>')
         + (l.marker ? '' : '<button class="btn btn-ghost" style="padding:2px 6px" title="Split into two lines. Click in the words where you want the cut first; otherwise it cuts at the comma" onclick="window.edSplit(' + i + ')">&#9986;</button>')
         + (l.marker ? '<button class="btn btn-ghost" style="padding:2px 6px" title="insert another section marker at the midpoint (more photo slots for music videos)" onclick="window.edSplitSection(' + i + ')">÷ split</button>' : '<button class="btn btn-ghost" style="padding:2px 6px" title="merge with next line" onclick="window.edCombine(' + i + ')">⇩ merge</button>')
         + '<button class="btn btn-ghost" style="padding:2px 6px" title="remove" onclick="window.edRemove(' + i + ')">✕</button>'
@@ -4296,6 +4297,10 @@ window.uiConfirm = function (message) {
       box.appendChild(row);
     });
   }
+  window.edWordsOpen = async function (i) { // single words are moved in Make Video, where you can see them on the picture
+    const id = edSongId, t = edLines[i].t; if (edHistory.length) await window.edSave();
+    window.showTab('mkvideo'); MV.openWords(id, t);
+  };
   window.edSetTime = function (i, v) {
     const m = String(v).match(/^\s*(\d+):(\d{2}(?:\.\d+)?)\s*$/);
     if (m) { edPush(); edLines[i].t = parseInt(m[1], 10) * 60 + parseFloat(m[2]); }
@@ -6340,7 +6345,7 @@ window.uiConfirm = function (message) {
 </script>
 
 <script src="visualizer.js?v=20261227-screens"></script>
-<script src="make-video.js?v=20261227-four"></script>
+<script src="make-video.js?v=20261227-words2"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20260927-auto"></script>

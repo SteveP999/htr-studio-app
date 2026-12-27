@@ -990,7 +990,7 @@
   .mv-slot.has .mv-spic{border-style:solid} .mv-slot:hover .mv-spic{border-color:var(--warn)} .mv-spic img{width:100%;height:100%;object-fit:cover}
   .mv-slot.s1 .mv-spic{width:112px} .mv-slot.s16 .mv-spic{width:199px} .mv-slot.s9 .mv-spic{width:63px} .mv-slot.s9{width:104px}
   .mv-spic .mv-ib{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.65);border-radius:6px;font-size:11px;padding:2px 6px}
-  .mv-ib[data-evw]{font-size:11.5px;border:1px solid var(--line);border-radius:6px;padding:3px 7px} .mv-ib[data-evw].on{color:var(--warn);border-color:var(--warn)}
+  .mv-ib[data-evw]{font-size:12px;font-weight:600;color:var(--warn);background:#2a2115;border:1px solid #6b5327;border-radius:6px;padding:3px 7px} .mv-ib[data-evw].on,.mv-ib[data-evw]:hover{color:#1a1200;background:var(--warn);border-color:var(--warn)}
   .mv-wp{padding:8px 12px 10px;background:#0b0907;border-bottom:1px solid var(--line)} .mv-wbar{position:relative;height:58px;background:var(--panel2);border-radius:8px;overflow:hidden;user-select:none}
   .mv-wd{position:absolute;top:4px;height:23px;line-height:21px;padding:0 7px;border-left:3px solid var(--warn);background:#3a2d1c;border-radius:0 6px 6px 0;font-size:13px;white-space:nowrap;cursor:ew-resize;touch-action:none} .mv-wd.lo{top:31px} .mv-wd.ok{border-color:var(--ok);background:#1f3320} .mv-wd.drag{z-index:3;background:var(--red)}
   .mv-wph{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
@@ -2758,5 +2758,15 @@
     fillArtists(); if (!looks) loadSaved();
   }
 
-  window.MV = { onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio };
+  // from the Lyric Timestamps screen: open this song here with one line's words laid out
+  async function openWords(id, t) {
+    for (let i = 0; i < 100 && !S.songs; i++) await wait(100); const song = (S.songs || []).find((y) => y.id === id); if (!song) return toast('That song isn\u2019t in the catalog yet', true);
+    if (S.song && S.song.id === id) { if (S.tsDirty) toast('You have unsaved lyric changes here, so this is showing those', true); else await loadTimestamps(); }
+    else { $('mvArtist').value = song.artistId; fillSongs(); $('mvSong').value = id; await pickSong(id); if (!S.song || S.song.id !== id) return; }
+    if (H.mode === 'hooks') hkMode('lines'); const near = S.lines.slice().sort((a, b) => Math.abs(a.start - t) - Math.abs(b.start - t))[0]; if (!near) return;
+    S.wOpen = near.evId; S.sel = near.evId; renderLines(); audio.currentTime = Math.max(0, near.start - 0.5);
+    document.querySelector('#view-mkvideo .mv-left').scrollIntoView(); window.scrollBy(0, -(parseFloat(getComputedStyle($('view-mkvideo')).getPropertyValue('--mvTop')) || 0));
+    const pn = document.querySelector('#mvLines .mv-wp'); if (pn) $('mvLines').scrollTop = pn.previousElementSibling.offsetTop - 4;
+  }
+  window.MV = { openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio };
 })();
