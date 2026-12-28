@@ -1210,18 +1210,13 @@
       </div>
 
       <div class="card" style="margin-top:20px">
-        <h3>Reconcile with BMI</h3>
-        <div class="sub">Drop in the <b>CatalogExport CSV</b> you download from bmi.com (Works Catalog &rarr; Export).
-          I match by BMI Work #, then show what changed — new ISWC numbers, registration dates,
-          registered names — before anything is written. This replaces the manual re-keying.</div>
-        <div class="row" style="flex-wrap:wrap">
-          <input type="file" id="bmiCsvFile" accept=".csv,text/csv" style="width:auto" onchange="window.bmiCsvPick(event)">
-          <span style="color:var(--muted);font-size:13px">or paste the CSV text below</span>
-        </div>
-        <textarea id="bmiCsvPaste" rows="4" placeholder="TitleNumber,Title,WtrPubIndicator,..." style="margin-top:10px;font-size:12px"></textarea>
-        <div class="row">
-          <button class="btn btn-blue" onclick="window.bmiReview()">Review changes</button>
-          <span id="bmiRevMsg" style="color:var(--muted);font-size:14px"></span>
+        <h3>Check against BMI</h3>
+        <div class="sub">On bmi.com, open your catalog and download the <b>Catalog Summary</b> (the PDF) or the <b>CatalogExport</b> (the CSV).
+          Drop it here. Every song gets checked, and you see each fix before anything is saved.</div>
+        <div id="bmiDrop" style="border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;cursor:pointer">
+          <b>Drop the BMI report here</b> <span style="color:var(--muted)">or click to pick it</span>
+          <input type="file" id="bmiCsvFile" accept=".pdf,.csv,application/pdf,text/csv" style="display:none" onchange="window.bmiReport(this.files[0]);this.value=''">
+          <div id="bmiRevMsg" style="color:var(--muted);font-size:14px;margin-top:6px"></div>
         </div>
         <div id="bmiRevPanel" class="hidden" style="margin-top:16px">
           <div id="bmiRevSummary" class="sub"></div>
@@ -1232,7 +1227,7 @@
           </div>
           <div id="bmiRevUnmatched" style="margin-top:12px"></div>
           <div class="save-bar">
-            <button class="btn btn-red" onclick="window.bmiApplyChanges()">Apply checked changes</button>
+            <button class="btn btn-red" id="bmiRevGo" onclick="window.bmiApplyChanges()">Save the checked fixes</button>
             <button class="btn btn-ghost" onclick="$('bmiRevPanel').classList.add('hidden')">Cancel</button>
           </div>
         </div>
@@ -6268,91 +6263,91 @@ window.uiConfirm = function (message) {
     return rows;
   }
 
-  window.bmiCsvPick = function (ev) {
-    const file = ev.target.files && ev.target.files[0];
+  // The two reports BMI gives out, read into one list: [{workNo, title, iswc, regDate}]
+  function bmiFromCsv(text) {
+    const rows = bmiParseCsv(text.replace(/^\uFEFF/, '').trim()), head = (rows[0] || []).map(function (h) { return h.trim().toLowerCase(); });
+    const c = function (n) { return head.indexOf(n); }, cT = c('titlenumber'), cN = c('title'), cR = c('registrationdate'), cI = c('iswcnumber'), seen = {};
+    if (cT < 0 || cN < 0) throw new Error('that CSV isn\u2019t a BMI CatalogExport (no TitleNumber and Title columns)');
+    rows.slice(1).forEach(function (r) { const w = (r[cT] || '').trim(); if (w && !seen[w]) seen[w] = { workNo: w, title: (r[cN] || '').trim(), regDate: cR >= 0 ? (r[cR] || '').trim() : '', iswc: cI >= 0 ? (r[cI] || '').trim() : '' }; });
+    return Object.values(seen);
+  }
+  async function bmiFromPdf(file) {
+    if (!window.pdfjsLib) await new Promise(function (ok, no) { const t = document.createElement('script'); t.src = 'vendor/pdfjs/pdf.min.js'; t.onload = ok; t.onerror = function () { no(new Error('the PDF reader didn\u2019t load. Check the connection and try again')); }; document.head.appendChild(t); });
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, out = []; let total = null;
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(function (x) { return x.str.trim(); }).map(function (x) { return { x: x.transform[4], y: x.transform[5], s: x.str.trim() }; });
+      const lines = []; items.sort(function (a, b) { return b.y - a.y; }).forEach(function (it) { const L = lines[lines.length - 1]; if (L && Math.abs(L.y - it.y) < 4) L.i.push(it); else lines.push({ y: it.y, i: [it] }); });
+      lines.forEach(function (L) {
+        const t = L.i.sort(function (a, b) { return a.x - b.x; }).map(function (q) { return q.s; }).join(' ').replace(/\s+/g, ' ');
+        const m = t.match(/^(.+?) (\d{7,9}) (?:(T-?[\d.\-]{9,14}) )?(\d{1,2}\/\d{1,2}\/\d{4})\b/); if (m) out.push({ workNo: m[2], title: m[1], iswc: (m[3] || '').replace(/[^T\d]/g, ''), regDate: m[4] });
+        const n = t.match(/^Total:? ?(\d+)$/i); if (n) total = +n[1];
+      });
+    }
+    if (!out.length) throw new Error('that PDF doesn\u2019t look like a BMI Catalog Summary');
+    if (total != null && total !== out.length) throw new Error('the report says ' + total + ' works but only ' + out.length + ' could be read, so nothing was compared');
+    return out;
+  }
+  window.bmiReport = async function (file) {
     if (!file) return;
-    const rd = new FileReader();
-    rd.onload = function () { $('bmiCsvPaste').value = rd.result; $('bmiRevMsg').textContent = file.name + ' loaded — hit Review changes.'; };
-    rd.readAsText(file);
+    if (!bmiData) return toast('Catalog not loaded yet', true);
+    if (bmiDirty) return toast('Save or reload your open changes first, then drop the report', true);
+    $('bmiRevPanel').classList.add('hidden'); $('bmiRevMsg').textContent = 'Reading ' + file.name + '\u2026';
+    try {
+      await window.loadBmi(true); // compare with what's saved right now, not with a page that's been open all day
+      const pdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+      bmiCompare2(pdf ? await bmiFromPdf(file) : bmiFromCsv(await file.text()), file.name);
+    } catch (e) { $('bmiRevMsg').textContent = ''; toast('Couldn\u2019t use that report: ' + e.message, true); }
   };
-
-  window.bmiReview = function () {
-    if (!bmiData) { toast('Catalog not loaded yet', true); return; }
-    const text = $('bmiCsvPaste').value.trim();
-    if (!text) { $('bmiRevMsg').textContent = 'Pick the CatalogExport CSV file (or paste its contents) first.'; return; }
-    const rows = bmiParseCsv(text);
-    const head = rows[0].map(function (h) { return h.trim().toLowerCase(); });
-    const col = function (name) { return head.indexOf(name.toLowerCase()); };
-    const cT = col('TitleNumber'), cTitle = col('Title'), cWP = col('WtrPubIndicator'),
-      cPart = col('Participant'), cReg = col('RegistrationDate'), cIswc = col('ISWCNumber');
-    if (cT < 0 || cTitle < 0) { $('bmiRevMsg').textContent = 'That does not look like a BMI CatalogExport CSV (no TitleNumber/Title columns).'; return; }
-
-    const works = {};
-    rows.slice(1).forEach(function (r) {
-      const wn = (r[cT] || '').trim();
-      if (!wn) return;
-      if (!works[wn]) works[wn] = { workNo: wn, title: (r[cTitle] || '').trim(), regDate: cReg >= 0 ? (r[cReg] || '').trim() : '', iswc: cIswc >= 0 ? (r[cIswc] || '').trim() : '', writers: [] };
-      if (cWP >= 0 && (r[cWP] || '').trim() === 'W' && cPart >= 0) works[wn].writers.push((r[cPart] || '').trim());
-    });
-
-    bmiChanges = [];
-    const matchedWns = {};
+  (function () {
+    const d = $('bmiDrop'); d.onclick = function () { $('bmiCsvFile').click(); }; $('bmiCsvFile').onclick = function (e) { e.stopPropagation(); };
+    d.ondragover = function (e) { e.preventDefault(); d.style.borderColor = 'var(--warn)'; }; d.ondragleave = function () { d.style.borderColor = ''; };
+    d.ondrop = function (e) { e.preventDefault(); d.style.borderColor = ''; window.bmiReport(e.dataTransfer.files[0]); };
+  })();
+  // titles compared the way BMI files them: no punctuation, no leading The/A, CAN T = CAN'T
+  function bmiKey(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/&/g, ' AND ').replace(/['\u2019]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim().replace(/^(THE|A|AN) /, '').replace(/ /g, ''); }
+  function bmiKeys(s) { const t = String(s.title || ''), a = t.replace(/\([^)]*\)/g, ' '); return [s.regTitle, t, a, t.replace(/ by .+$/i, ''), a.replace(/ by .+$/i, '')].map(bmiKey).filter(Boolean); }
+  function bmiCompare2(list, name) {
+    const byNo = {}, byName = {}; list.forEach(function (w) { byNo[w.workNo] = w; const k = bmiKey(w.title); (byName[k] = byName[k] || []).push(w); });
+    const D = function (d) { const m = bmiNormDate(d).split('/'); return m.length === 3 ? m[0].padStart(2, '0') + '/' + m[1].padStart(2, '0') + '/' + m[2] : ''; };
+    bmiChanges = []; const wait = [], odd = [], used = {}; let good = 0;
     bmiData.songs.forEach(function (s, i) {
-      const w = s.workNo && works[s.workNo];
-      if (!w) return;
-      matchedWns[s.workNo] = true;
-      if (w.iswc && (s.iswc || '').toUpperCase() !== w.iswc.toUpperCase())
-        bmiChanges.push({ idx: i, field: 'iswc', label: 'ISWC', from: s.iswc, to: w.iswc });
-      if (w.regDate && bmiNormDate(s.regDate) !== bmiNormDate(w.regDate))
-        bmiChanges.push({ idx: i, field: 'regDate', label: 'Reg date', from: s.regDate, to: bmiNormDate(w.regDate) });
-      if (w.title && (s.regTitle || '').toUpperCase() !== w.title.toUpperCase())
-        bmiChanges.push({ idx: i, field: 'regTitle', label: 'Registered name', from: s.regTitle, to: w.title });
-      if (!s.bmiNo)
-        bmiChanges.push({ idx: i, field: 'bmiNo', label: 'BMI # (fill)', from: s.bmiNo, to: s.workNo });
+      const keys = bmiKeys(s), no = String(s.workNo || '').trim(), at = byNo[no], n0 = bmiChanges.length; let w = at;
+      const hits = Array.from(new Set(keys.reduce(function (a, k) { return a.concat(byName[k] || []); }, [])));
+      if (!at || keys.indexOf(bmiKey(at.title)) < 0) { // no number, a number BMI doesn't have, or a number that belongs to a different song
+        if (hits.length === 1) w = hits[0];
+        else if (!at) { (no && /^\d+$/.test(no) ? odd : wait).push(s); return; }
+      }
+      used[w.workNo] = 1; const add = function (f, l, from, to) { bmiChanges.push({ idx: i, field: f, label: l, from: from, to: to }); };
+      if (no !== w.workNo) add('workNo', at ? 'Work # (this one is ' + at.title + ')' : no ? 'Work # (not a BMI number)' : 'Work #', no, w.workNo);
+      if (w.iswc && String(s.iswc || '').trim().toUpperCase() !== w.iswc.toUpperCase()) add('iswc', 'ISWC', s.iswc, w.iswc);
+      else if (!w.iswc && s.iswc && no !== w.workNo) add('iswc', 'ISWC', s.iswc, '');
+      if (w.regDate && bmiNormDate(s.regDate) !== bmiNormDate(w.regDate)) add('regDate', 'Reg date', s.regDate, D(w.regDate));
+      if (bmiKey(s.regTitle) !== bmiKey(w.title)) add('regTitle', 'Registered name', s.regTitle, w.title);
+      if (bmiChanges.length === n0) good++;
     });
-
-    const inBmiOnly = Object.keys(works).filter(function (wn) { return !bmiData.songs.some(function (s) { return s.workNo === wn; }); });
-    const inCatOnly = bmiData.songs.filter(function (s) { return s.workNo && !works[s.workNo]; });
-
-    $('bmiRevSummary').innerHTML = '<b>' + bmiChanges.length + '</b> field update' + (bmiChanges.length === 1 ? '' : 's') + ' found across ' +
-      Object.keys(matchedWns).length + ' matched works. ' + inBmiOnly.length + ' BMI works not in your catalog; ' +
-      inCatOnly.length + ' catalog rows not in this export.';
+    const lost = list.filter(function (w) { return !used[w.workNo]; }), noIswc = list.filter(function (w) { return !w.iswc; }).length, songs = new Set(bmiChanges.map(function (c) { return c.idx; })).size;
+    $('bmiRevSummary').innerHTML = '<b>' + bmiEsc(name) + '</b>: ' + list.length + ' registered works. <b>' + good + '</b> of your ' + bmiData.songs.length + ' songs match exactly. <b>' + bmiChanges.length + '</b> fix' + (bmiChanges.length === 1 ? '' : 'es') + ' on <b>' + songs + '</b> song' + (songs === 1 ? '' : 's') + '.' + (noIswc ? ' BMI hasn\u2019t given ' + noIswc + ' works an ISWC yet.' : '');
+    let last = -1;
     $('bmiRevBody').innerHTML = bmiChanges.map(function (c, k) {
-      const s = bmiData.songs[c.idx];
-      return '<tr><td><input type="checkbox" checked data-bmichg="' + k + '" style="width:auto"></td>' +
-        '<td>' + bmiEsc(s.title) + ' <span style="color:var(--muted)">(' + bmiEsc(s.artist) + ')</span></td>' +
-        '<td>' + bmiEsc(s.workNo) + '</td><td>' + bmiEsc(c.label) + '</td>' +
-        '<td style="color:var(--muted)">' + (bmiEsc(c.from) || '<i>empty</i>') + '</td>' +
-        '<td style="color:var(--ok)">' + bmiEsc(c.to) + '</td></tr>';
-    }).join('') || '<tr><td colspan="6" style="color:var(--muted);padding:12px">Everything matches — nothing to update.</td></tr>';
-
-    let extra = '';
-    if (inBmiOnly.length) {
-      extra += '<div class="sub" style="color:var(--warn)"><b>Registered with BMI but not in your catalog:</b> ' +
-        inBmiOnly.map(function (wn) { return bmiEsc(works[wn].title) + ' (#' + wn + ')'; }).join(' · ') + '</div>';
-    }
-    if (inCatOnly.length) {
-      extra += '<div class="sub" style="margin-top:6px"><b>In your catalog but not in this export:</b> ' +
-        inCatOnly.map(function (s) { return bmiEsc(s.title) + ' (#' + s.workNo + ')'; }).join(' · ') + '</div>';
-    }
-    $('bmiRevUnmatched').innerHTML = extra;
-    $('bmiRevPanel').classList.remove('hidden');
-    $('bmiRevMsg').textContent = '';
-  };
-
-  window.bmiApplyChanges = function () {
-    let applied = 0;
+      const s = bmiData.songs[c.idx], first = c.idx !== last; last = c.idx;
+      return '<tr><td><input type="checkbox" checked data-bmichg="' + k + '" style="width:auto"></td><td>' + (first ? bmiEsc(s.title) + ' <span style="color:var(--muted)">(' + bmiEsc(s.artist) + ')</span>' : '') + '</td><td>' + (first ? bmiEsc(s.workNo) : '') + '</td><td>' + bmiEsc(c.label) + '</td><td style="color:var(--muted)">' + (bmiEsc(c.from) || '<i>empty</i>') + '</td><td style="color:var(--ok)">' + (bmiEsc(c.to) || '<i>empty</i>') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" style="color:var(--muted);padding:12px">Everything matches. Nothing to fix.</td></tr>';
+    const box = function (h, l) { return l.length ? '<div class="sub" style="margin-top:8px"><b>' + h + ' (' + l.length + '):</b> ' + l.join(' &middot; ') + '</div>' : ''; }, one = function (s) { return bmiEsc(s.title) + ' <span style="color:var(--muted)">(' + bmiEsc(s.artist) + ')</span>'; };
+    $('bmiRevUnmatched').innerHTML = box('Not on the report, so BMI hasn\u2019t accepted them yet', wait.map(one)) + box('Has a work number BMI doesn\u2019t show', odd.map(function (s) { return one(s) + ' #' + bmiEsc(s.workNo); })) + box('Registered with BMI but not in Studio', lost.map(function (w) { return bmiEsc(w.title) + ' #' + bmiEsc(w.workNo); }));
+    $('bmiRevGo').style.display = bmiChanges.length ? '' : 'none'; $('bmiRevPanel').classList.remove('hidden'); $('bmiRevMsg').textContent = '';
+    window.BMIREV = { fixes: bmiChanges.map(function (c) { return [bmiData.songs[c.idx].title, bmiData.songs[c.idx].artist, c.field, c.from, c.to]; }), wait: wait.map(function (s) { return s.title; }), odd: odd.map(function (s) { return s.title; }), lost: lost.map(function (w) { return w.title; }), good: good };
+  }
+  window.bmiApplyChanges = async function () {
+    let n = 0;
     document.querySelectorAll('[data-bmichg]').forEach(function (cb) {
-      if (!cb.checked) return;
-      const c = bmiChanges[parseInt(cb.getAttribute('data-bmichg'), 10)];
-      if (!c) return;
-      bmiData.songs[c.idx][c.field] = c.to;
-      applied++;
+      const c = cb.checked && bmiChanges[+cb.getAttribute('data-bmichg')]; if (!c) return;
+      bmiData.songs[c.idx][c.field] = c.to; if (c.field === 'workNo') bmiData.songs[c.idx].bmiNo = c.to; n++;
     });
-    if (applied) bmiMarkDirty();
-    $('bmiRevPanel').classList.add('hidden');
-    window.bmiRender();
-    toast(applied + ' change' + (applied === 1 ? '' : 's') + ' applied — hit Save changes to write to the catalog');
+    if (!n) return toast('Nothing is checked', true);
+    bmiMarkDirty(); window.bmiRender(); $('bmiRevGo').disabled = true;
+    await window.bmiSaveAll(); $('bmiRevGo').disabled = false;
+    if (!bmiDirty) { $('bmiRevPanel').classList.add('hidden'); $('bmiRevMsg').textContent = n + ' fix' + (n === 1 ? '' : 'es') + ' saved. Drop the report again any time to double-check.'; }
   };
 
   // helpers for make-video.js (separate file, can't see inside this closure)
