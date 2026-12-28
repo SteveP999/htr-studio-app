@@ -1356,20 +1356,36 @@ window.uiConfirm = function (message) {
     return btoa(bin);
   }
 
+  // One GitHub hiccup shouldn't cost anybody their work: slow answers are dropped and asked for again, and a key that
+  // GitHub has already accepted this session gets a few tries before "Bad credentials" is believed.
+  let ghKeyOk = '';
+  async function ghFetch(path, opts, accept) {
+    const m = opts.method || 'GET', nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let k = 0; ; k++) {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), m === 'GET' ? 20000 : 180000); let res;
+      try {
+        res = await fetch(API + path, {
+          method: m, signal: ctl.signal,
+          // GitHub API answers carry Cache-Control max-age=60: without this the browser
+          // hands back a copy up to a minute old (new songs missing until Ctrl+F5)
+          cache: 'no-store',
+          headers: { 'Authorization': 'Bearer ' + token, 'Accept': accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+          body: opts.body ? JSON.stringify(opts.body) : undefined
+        });
+      } catch (e) {
+        clearTimeout(tm); if (m === 'GET' && k < 3) { await nap(1000 * (k + 1)); continue; } // a save isn't repeated here: it may have gone through
+        throw new Error(m === 'GET' ? 'GitHub isn\u2019t answering. Check the internet connection and try again' : 'the connection dropped while saving. Hit Reload to see whether it went through before trying again');
+      }
+      clearTimeout(tm);
+      if (res.ok) { ghKeyOk = token; return res; }
+      if (k < 3 && ((res.status === 401 && ghKeyOk === token) || (m === 'GET' && res.status >= 500))) { await nap(1500 * (k + 1)); continue; }
+      if (res.status === 401 && ghKeyOk === token) throw new Error('GitHub turned the key away 4 times in a row, though it worked a minute ago. What you typed is still here. Give it a minute and save again');
+      return res;
+    }
+  }
   async function gh(path, opts) {
     opts = opts || {};
-    const res = await fetch(API + path, {
-      method: opts.method || 'GET',
-      // GitHub API answers carry Cache-Control max-age=60: without this the browser
-      // hands back a copy up to a minute old (new songs missing until Ctrl+F5)
-      cache: 'no-store',
-      headers: {
-        'Authorization': 'Bearer ' + token,
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28'
-      },
-      body: opts.body ? JSON.stringify(opts.body) : undefined
-    });
+    const res = await ghFetch(path, opts);
     if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1386,11 +1402,13 @@ window.uiConfirm = function (message) {
     if (data && data.encoding === 'none' && data.sha && /\/contents\//.test(path)) {
       const m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/contents\//);
       if (m) {
-        const blob = await gh('/repos/' + m[1] + '/' + m[2] + '/git/blobs/' + data.sha);
-        if (blob && blob.content) {
-          data.content = blob.content;
-          data.encoding = blob.encoding;
-        }
+        // asked for as the plain file: it travels compressed, about a fifth of the size
+        const raw = await ghFetch('/repos/' + m[1] + '/' + m[2] + '/git/blobs/' + data.sha, {}, 'application/vnd.github.raw+json');
+        if (!raw.ok) throw new Error('GitHub error ' + raw.status);
+        const u = new Uint8Array(await raw.arrayBuffer()); let bin = '';
+        for (let q = 0; q < u.length; q += 32768) bin += String.fromCharCode.apply(null, u.subarray(q, q + 32768));
+        data.content = btoa(bin);
+        data.encoding = 'base64';
       }
     }
     return data;
@@ -5573,7 +5591,9 @@ window.uiConfirm = function (message) {
     return iss;
   }
 
+  let bmiWas = {}; // each row as it was loaded: only rows that changed get saved
   window.loadBmi = async function (force) {
+    if (force && bmiDirty && !await uiConfirm('You have changes here that aren\u2019t saved. Reload anyway and lose them?')) return;
     if (bmiLoaded && !force) return;
     $('bmiBody').innerHTML = '<tr><td colspan="15" style="color:var(--muted);padding:14px">Loading catalog...</td></tr>';
     try {
@@ -5588,6 +5608,7 @@ window.uiConfirm = function (message) {
         unregisteredArtists: ''
       };
       if (!bmiData.songs) bmiData.songs = [];
+      bmiWas = {}; bmiData.songs.forEach(function (x) { bmiWas[x._masterId || x.id] = JSON.stringify(x); });
       $('bmiUnreg').value = '';
       $('bmiNotes').value = '';
       bmiRenderNotes();
@@ -6112,6 +6133,7 @@ window.uiConfirm = function (message) {
       // Apply Publishing edits back to master songs by matching _masterId
       bmiData.songs.forEach(function(row) {
         const mid = row._masterId || row.id;
+        if (bmiWas[mid] === JSON.stringify(row)) return; // untouched here, so leave whatever the other computer may have saved
         let ms = masterSongs.find(function(s) { return s.id === mid; });
         if (!ms) {
           // Song doesn't exist in master yet — create it
@@ -6182,6 +6204,7 @@ window.uiConfirm = function (message) {
 
       bmiPendingDeletes = [];
       bmiDirty = false;
+      bmiData.songs.forEach(function (x) { bmiWas[x._masterId || x.id] = JSON.stringify(x); });
       $('bmiUnreg').value = '';
       $('bmiNotes').value = '';
       bmiRenderNotes();
