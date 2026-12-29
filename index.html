@@ -114,6 +114,18 @@
   .cell-auto.on { background: rgba(200,146,42,.4); }
   .rgrid tbody tr:hover td.stick { background: var(--panel2); }
 
+  .st-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 12px; }
+  .st-card { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); cursor: pointer; min-width: 0; }
+  .st-card:hover, .st-card.sel { border-color: var(--warn); } .st-card.off { opacity: .5; } .st-card.chg { box-shadow: 0 0 0 2px var(--blue); }
+  .st-pic { width: 46px; height: 46px; border-radius: 7px; flex: none; background-size: cover; background-position: center; }
+  .st-card b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .st-card small { color: var(--muted); font-size: 12px; }
+  .st-sw { width: 38px; height: 22px; border-radius: 99px; background: #4a3f30; border: 0; padding: 0; position: relative; flex: none; cursor: pointer; } .st-sw:after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: left .15s; }
+  .st-sw.on { background: var(--ok); } .st-sw.on:after { left: 19px; }
+  #stEdit { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: grid; grid-template-columns: 150px 1fr; gap: 16px; }
+  #stEdit .st-pic { width: 150px; height: 150px; border-radius: 10px; border: 1px dashed var(--line); cursor: pointer; display: flex; align-items: flex-end; justify-content: center; } #stEdit .st-pic span { background: rgba(0,0,0,.7); font-size: 12px; padding: 3px 8px; border-radius: 6px; margin-bottom: 7px; }
+  #stEdit .st-f { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; } @media (max-width: 640px) { #stEdit, #stEdit .st-f { grid-template-columns: 1fr; } }
+  table.rgrid thead th.colh.offair { text-decoration: line-through; opacity: .55; }
+
   /* ===== Top 20 editor ===== */
   table.t20grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
   table.t20grid th, table.t20grid td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
@@ -484,6 +496,13 @@
         <button class="btn btn-ghost" onclick="window.loadRadio(true)">Reload</button>
         <button class="btn btn-red" id="radioSaveBtn" onclick="window.saveRadio()" disabled>Save changes</button>
       </div>
+      <div class="card" style="max-width:none;margin-bottom:14px">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h3 style="margin:0">Stations</h3>
+          <span class="sub" style="margin:0;flex:1;min-width:220px">Flip the switch to take a station off the air. It keeps its songs, so you can bring it back any time. Click one to change its name or artwork.</span>
+          <button class="btn btn-blue" onclick="window.stNew()">+ New station</button></div>
+        <div id="stList" class="st-list"></div>
+        <div id="stEdit" class="hidden"></div>
+      </div>
       <div class="radio-toolbar">
         <input id="radioFilter" type="text" placeholder="Filter by artist, title, or album…" style="max-width:340px">
         <label class="chk"><input type="checkbox" id="radioOnlyChanged"> Show only changed rows</label>
@@ -497,8 +516,8 @@
         <button class="btn btn-blue" onclick="window.radioPublish()">Publish HTR Radio</button>
       </div>
       <div class="dry-note">Gold cell = song is ON that station — click to toggle. Faded columns
-      (Open Road, Top&nbsp;20) are automatic and can't be toggled here (Top 20 has its own tab). Save
-      writes to radio-stations.json; publish LIVE from the Dashboard when you're happy.</div>
+      (Open Road, Top&nbsp;20) are automatic and can't be toggled here (Top 20 has its own tab). Crossed-out
+      columns are stations that are off the air. Nothing goes live until you publish.</div>
     </section>
 
     <!-- ============ TOP 20 EDITOR ============ -->
@@ -3600,6 +3619,7 @@ window.uiConfirm = function (message) {
     if (st.id === 'open-road') {
       return song.artistId !== 'lucas-harlow'
         && (song.album || '').toLowerCase().indexOf('texxxas tales') === -1
+        && (song.album || '').toLowerCase().indexOf('christmas') === -1
         && !!aud;
     }
     if (st.source === 'auto-latest') return !!song.isLatest && !!aud;
@@ -3607,7 +3627,65 @@ window.uiConfirm = function (message) {
     return false;
   }
 
+  // ---- the stations themselves: on/off, name, artwork, new ones ----
+  const stKeep = {}; // just-saved artwork: shown from here until the web catches up
+  let stSel = null, stWas = {}, stPics = {}; // stPics: artwork picked but not saved yet
+  const RADIO_REPO = 'SteveP999/htr-radio', RADIO_URL = 'https://htr-radio.hellotexasrecords.com/';
+  const stShape = (st) => JSON.stringify([st.name, st.shortName, st.tagline, st.color, st.art, !!st.off]);
+  const stChanged = (st) => !!stPics[st.id] || stWas[st.id] !== stShape(st);
+  const stChanges = () => radioStations.filter(stChanged).length;
+  const stArt = (st) => (stPics[st.id] ? stPics[st.id].url : stKeep[st.art] ? stKeep[st.art] : st.art ? new URL(st.art, RADIO_URL).href : '');
+  const stPic = (st) => 'background-color:' + esc(st.color || '#333') + (stArt(st) ? ';background-image:url(&quot;' + esc(stArt(st)) + '&quot;)' : '');
+  function stCount(st) {
+    if (stationToggleable(st)) return songIdsOf(st).length;
+    const ch = new Set(radioChart.map((e) => e.songId)); return radioSongs.filter((x) => computedMember(st, x, ch)).length;
+  }
+  function stRender() {
+    $('stList').innerHTML = radioStations.map((st) => { const n = stCount(st);
+      return '<div class="st-card' + (st.off ? ' off' : '') + (st.id === stSel ? ' sel' : '') + (stChanged(st) ? ' chg' : '') + '" data-stc="' + esc(st.id) + '"><div class="st-pic" style="' + stPic(st) + '"></div><div style="flex:1;min-width:0"><b>' + esc(st.name) + '</b><small>'
+        + (st.off ? 'Off the air' : n ? n + ' song' + (n === 1 ? '' : 's') : 'No songs yet, so not on the air') + '</small></div><button class="st-sw' + (st.off ? '' : ' on') + '" data-stsw="' + esc(st.id) + '" title="' + (st.off ? 'Turn it on' : 'Turn it off') + '" aria-label="' + esc(st.name) + (st.off ? ' is off' : ' is on') + '"></button></div>'; }).join('');
+    const st = radioStations.find((x) => x.id === stSel), box = $('stEdit'); box.classList.toggle('hidden', !st); if (!st) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div><div class="st-pic" id="stPic" style="' + stPic(st) + '" title="Click to pick a picture, or drop one here"><span>Change artwork</span></div><input type="file" id="stFile" accept="image/*" style="display:none"></div>'
+      + '<div><div class="st-f"><div><label>Name</label><input data-stf="name" value="' + esc(st.name) + '"></div><div><label>Short name (tight spots)</label><input data-stf="shortName" value="' + esc(st.shortName || '') + '"></div></div>'
+      + '<label>Tagline</label><input data-stf="tagline" value="' + esc(st.tagline || '') + '"><label>Color</label><input type="color" data-stf="color" value="' + esc(/^#[0-9a-f]{6}$/i.test(st.color || '') ? st.color : '#C8922A') + '" style="width:70px;height:36px;padding:3px">'
+      + '<div class="save-bar" style="margin-top:12px"><button class="btn btn-ghost" id="stDone">Done</button>' + (stWas[st.id] === undefined ? '<button class="btn btn-ghost" id="stDrop">Never mind, remove it</button>' : '') + '<span class="sub" style="margin:0">' + (stationToggleable(st) ? 'Pick its songs in the grid below, in the <b>' + esc(st.shortName || st.name) + '</b> column.' : 'This station picks its own songs.') + '</span></div></div>';
+  }
+  async function stPick(f) {
+    if (!f) return; const id = stSel;
+    try {
+      const im = await createImageBitmap(f), n = Math.min(1000, Math.min(im.width, im.height)), k = Math.min(im.width, im.height), cv = document.createElement('canvas'); cv.width = cv.height = n;
+      cv.getContext('2d').drawImage(im, (im.width - k) / 2, (im.height - k) / 2, k, k, 0, 0, n, n); stPics[id] = { url: cv.toDataURL('image/jpeg', 0.88) }; stRender(); updateRadioCount();
+    } catch (e) { toast('Couldn\u2019t open that picture', true); }
+  }
+  window.stNew = function () {
+    if (!radioLoaded) return toast('Stations are still loading', true);
+    let id = 'new-station', n = 2; while (radioStations.some((x) => x.id === id)) id = 'new-station-' + n++;
+    radioStations.push({ id: id, name: 'New Station', shortName: '', tagline: '', genre: '', mood: '', color: '#C8922A', glow: 'rgba(200,146,42,0.4)', art: '', artRatio: '1x1', type: 'genre', songs: [] });
+    stSel = id; renderRadio(); const i = document.querySelector('[data-stf="name"]'); i.focus(); i.select(); $('stEdit').scrollIntoView({ block: 'nearest' });
+  };
+  function stWire() { if (stWire.on) return; stWire.on = true;
+    $('stList').onclick = (e) => {
+      const w = e.target.closest('[data-stsw]'), c = e.target.closest('[data-stc]'); if (!c) return; const st = radioStations.find((x) => x.id === c.dataset.stc);
+      if (w) { if (st.off) delete st.off; else if (radioStations.filter((x) => !x.off).length < 2) return toast('Leave at least one station on', true); else st.off = true; renderRadio(); return; }
+      stSel = stSel === st.id ? null : st.id; stRender();
+    };
+    const b = $('stEdit'), cur = () => radioStations.find((x) => x.id === stSel);
+    b.addEventListener('click', (e) => {
+      if (e.target.closest('#stPic')) $('stFile').click();
+      if (e.target.id === 'stDone') { stSel = null; renderRadio(); }
+      if (e.target.id === 'stDrop') { radioStations = radioStations.filter((x) => x.id !== stSel); delete stPics[stSel]; radioDirty = new Set([...radioDirty].filter((k) => k.indexOf(stSel + '|'))); stSel = null; renderRadio(); }
+    });
+    b.addEventListener('change', (e) => {
+      if (e.target.id === 'stFile') return stPick(e.target.files[0]); const k = e.target.dataset.stf, st = cur(); if (!k || !st) return; const v = e.target.value.trim(), old = st.name;
+      if (k === 'name') { if (!v) { toast('It needs a name', true); return stRender(); } st.name = v; if (!st.shortName || st.shortName === old) st.shortName = v.replace(/\s+radio$/i, ''); }
+      else if (k === 'color') { st.color = v; st.glow = 'rgba(' + [1, 3, 5].map((i) => parseInt(v.substr(i, 2), 16)).join(',') + ',0.4)'; } else st[k] = v;
+      renderRadio();
+    });
+    b.addEventListener('dragover', (e) => e.preventDefault()); b.addEventListener('drop', (e) => { e.preventDefault(); stPick(e.dataTransfer.files[0]); });
+  }
+
   function snapshotMembership() {
+    stWas = {}; radioStations.forEach((st) => { stWas[st.id] = stShape(st); });
     radioOrigMembership = {};
     radioStations.forEach((st) => {
       if (stationToggleable(st)) radioOrigMembership[st.id] = new Set(songIdsOf(st));
@@ -3616,6 +3694,7 @@ window.uiConfirm = function (message) {
 
   window.loadRadio = async function (force) {
     if (radioLoaded && !force) return;
+    if (force && radioLoaded && (radioDirty.size || stChanges()) && !await uiConfirm('You have station changes that aren\u2019t saved. Reload and lose them?')) return;
     const wrap = $('radioWrap');
     wrap.innerHTML = '<div style="padding:20px;color:var(--muted)">Loading songs and stations…</div>';
     try {
@@ -3628,8 +3707,9 @@ window.uiConfirm = function (message) {
         const cf = await gh('/repos/' + OWNER + '/' + REPO + '/contents/data/chart.json');
         radioChart = JSON.parse(b64decode(cf.content));
       } catch (e) { radioChart = []; }
-      radioDirty = new Set();
+      radioDirty = new Set(); stPics = {}; stSel = null;
       snapshotMembership();
+      stWire();
       renderRadio();
       radioLoaded = true;
     } catch (e) {
@@ -3639,6 +3719,7 @@ window.uiConfirm = function (message) {
 
   function renderRadio() {
     if (!radioStations.length) return;
+    stRender();
     const filter = ($('radioFilter').value || '').toLowerCase();
     const onlyChanged = $('radioOnlyChanged').checked;
     const chartIds = new Set(radioChart.map((e) => e.songId));
@@ -3648,8 +3729,8 @@ window.uiConfirm = function (message) {
       '<th class="stick s0">Artist</th><th class="stick s1">Title</th><th>Album</th>';
     cols.forEach((st) => {
       const auto = stationToggleable(st) ? '' : ' auto';
-      const tip = st.name + (stationToggleable(st) ? '' : ' (automatic)');
-      html += '<th class="colh' + auto + '" title="' + esc(tip) + '">' + esc(st.shortName || st.id) + '</th>';
+      const tip = st.name + (stationToggleable(st) ? '' : ' (automatic)') + (st.off ? ' (off the air)' : '');
+      html += '<th class="colh' + auto + (st.off ? ' offair' : '') + '" title="' + esc(tip) + '">' + esc(st.shortName || st.id) + '</th>';
     });
     html += '</tr></thead><tbody>';
 
@@ -3693,9 +3774,9 @@ window.uiConfirm = function (message) {
   }
 
   function updateRadioCount() {
-    const n = radioDirty.size;
-    $('radioStats').textContent = radioSongs.length + ' songs · ' + radioStations.length +
-      ' stations · ' + n + ' unsaved change' + (n === 1 ? '' : 's');
+    const n = radioDirty.size + stChanges();
+    $('radioStats').textContent = radioSongs.length + ' songs · ' + radioStations.filter((x) => !x.off).length +
+      ' stations on · ' + n + ' unsaved change' + (n === 1 ? '' : 's');
     $('radioSaveBtn').disabled = n === 0;
   }
 
@@ -3718,17 +3799,27 @@ window.uiConfirm = function (message) {
     if (Boolean(wasMember) === nowMember) radioDirty.delete(key); else radioDirty.add(key);
     cell.classList.toggle('on', nowMember);
     cell.classList.toggle('chg', radioDirty.has(key));
-    updateRadioCount();
+    updateRadioCount(); stRender();
   }
 
   window.saveRadio = async function () {
-    if (radioDirty.size === 0) return toast('No changes to save');
+    const total = radioDirty.size + stChanges();
+    if (!total) return toast('No changes to save');
     const btn = $('radioSaveBtn');
     btn.disabled = true;
     $('radioMsg').textContent = 'Saving…';
     try {
+      radioStations.filter((st) => stWas[st.id] === undefined).forEach((st) => { // a new station gets its permanent address from its name
+        const old = st.id; let id = slugify(st.name) || 'station', n = 2; while (radioStations.some((x) => x !== st && x.id === id)) id = slugify(st.name) + '-' + n++;
+        if (id === old) return; st.id = id; if (stPics[old]) { stPics[id] = stPics[old]; delete stPics[old]; } if (stSel === old) stSel = id;
+        radioDirty = new Set([...radioDirty].map((k) => (k.indexOf(old + '|') ? k : id + k.slice(old.length))));
+      });
+      for (const st of radioStations.filter((x) => stPics[x.id])) {
+        $('radioMsg').textContent = 'Saving the artwork for ' + st.name + '…'; const path = 'images/stations/' + st.id + '-' + Date.now().toString(36) + '.jpg';
+        await putFile(RADIO_REPO, path, stPics[st.id].url.split(',')[1], 'Station artwork: ' + st.name); st.art = path; stKeep[path] = stPics[st.id].url; delete stPics[st.id];
+      }
       const body = {
-        message: 'HTR Studio: radio assignments (' + radioDirty.size + ' change' + (radioDirty.size === 1 ? '' : 's') + ')',
+        message: 'HTR Studio: radio stations (' + total + ' change' + (total === 1 ? '' : 's') + ')',
         content: b64encode(JSON.stringify({ stations: radioStations }, null, 2)),
         sha: radioSha
       };
@@ -3739,7 +3830,7 @@ window.uiConfirm = function (message) {
       renderRadio();
       $('radioMsg').textContent = 'Saved.';
       $('radioAfter').classList.remove('hidden');
-      toast('Radio assignments saved');
+      toast('Saved. Publish HTR Radio to put it on the air');
     } catch (e) {
       $('radioMsg').textContent = '';
       if (String(e.message).indexOf('does not match') !== -1 || String(e.message).indexOf('409') !== -1) {
@@ -3748,7 +3839,7 @@ window.uiConfirm = function (message) {
         toast('Save failed: ' + e.message, true);
       }
     } finally {
-      btn.disabled = radioDirty.size === 0;
+      btn.disabled = !(radioDirty.size + stChanges());
     }
   };
 
