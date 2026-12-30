@@ -838,6 +838,7 @@
 
     <!-- ============ SONG POLLS ============ -->
     <section id="view-picks" class="hidden"></section>
+    <section id="view-random" class="hidden"></section>
     <section id="view-polls" class="hidden">
       <div class="card editor" style="max-width:720px">
         <h3>Song Polls — Your Vote Shapes the Music</h3>
@@ -1471,13 +1472,13 @@ window.uiConfirm = function (message) {
 
   // ---------- tabs (grouped nav) ----------
   const NAV_GROUPS = {
-    artists:    [['artists', 'Roster'], ['extras', 'Song Extras'], ['newartist', 'New Artist'], ['editartist', 'Edit Artist']],
+    artists:    [['artists', 'Roster'], ['extras', 'Song Extras'], ['newartist', 'New Artist'], ['random', 'Random Song'], ['editartist', 'Edit Artist']],
     publishing: [['bmicat', 'Song Catalog'], ['master', 'Mastering']],
     videos:     [['lyrics', 'Lyric Timestamps'], ['mkvideo', 'Make Video'], ['looks', 'Visualizer Looks'], ['polls', 'Song Polls'], ['picks', 'Pick a Take']],  // 'video' (Music Video bible) parked Sep 2026
     radio:      [['radio', 'Stations'], ['top20', 'Top 20']],
     admin:      [['dashboard', 'Dashboard & Runs'], ['tools', 'Local Tools']],
   };
-  const ALL_VIEWS = ['dashboard', 'artists', 'newartist', 'addsong', 'extras', 'editartist', 'radio', 'top20', 'lyrics', 'mkvideo', 'video', 'polls', 'picks', 'bmicat', 'master', 'tools'];
+  const ALL_VIEWS = ['dashboard', 'artists', 'newartist', 'addsong', 'extras', 'editartist', 'radio', 'top20', 'lyrics', 'mkvideo', 'video', 'polls', 'picks', 'random', 'bmicat', 'master', 'tools'];
   let curGroup = 'artists';
 
   function groupOf(view) {
@@ -1514,6 +1515,7 @@ window.uiConfirm = function (message) {
     if ((name === 'mkvideo' || name === 'looks') && window.MV) window.MV.onShow(name === 'looks');
     if (name === 'master' && window.MS) window.MS.onShow();
     if (name === 'picks' && window.PK) window.PK.onShow();
+    if (window.RS) { if (name === 'random') window.RS.onShow(); else window.RS.stop(); }
     if (name === 'polls' && !pollsLoaded) window.loadPolls();
     if (name === 'bmicat' && !bmiLoaded) window.loadBmi();
     if (name === 'editartist') window.eaInit();
@@ -1550,6 +1552,7 @@ window.uiConfirm = function (message) {
       const o2 = o.cloneNode(true);
       $('exArtist').appendChild(o2);
     });
+    $('exArtist').add(new Option('Random Songs', 'random-songs')); // songs with no artist of their own (random-song.js)
     window.exLoadSongs();
     artists.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((a) => {
       const opt = document.createElement('option');
@@ -3998,6 +4001,7 @@ window.uiConfirm = function (message) {
       o.value = a.id; o.textContent = a.name;
       asel.appendChild(o);
     });
+    asel.add(new Option('Random Songs', 'random-songs'));
     await window.lyrLoadSongs();
     lyrLoaded = artists.length > 0;
   }
@@ -4102,7 +4106,9 @@ window.uiConfirm = function (message) {
     try { const ex = await gh('/repos/' + OWNER + '/' + REPO + '/contents/' + path); sha = ex.sha; } catch (e) { /* new */ }
     const body = { message: message, content: b64encode(content) };
     if (sha) body.sha = sha;
-    return gh('/repos/' + OWNER + '/' + REPO + '/contents/' + path, { method: 'PUT', body: body });
+    const r = await gh('/repos/' + OWNER + '/' + REPO + '/contents/' + path, { method: 'PUT', body: body });
+    const rs = path.match(/^data\/lyrics\/(random-.+)-timestamps\.txt$/); if (rs && window.RS) window.RS.newWords(rs[1], content); // a random song's share page keeps up with the editors
+    return r;
   }
 
   window.lyrSetMode = function () {
@@ -6445,7 +6451,7 @@ window.uiConfirm = function (message) {
 
   // helpers for make-video.js (separate file, can't see inside this closure)
   window.HTRBridge = { gh: gh, OWNER: OWNER, REPO: REPO, b64decode: b64decode, b64encode: b64encode, toast: toast,
-    audioOf: audioOf, alignSong: alignSong, lyricsOf: lyricsOf, commitFile: lyrCommitFile, getArtists: () => artists };
+    audioOf: audioOf, alignSong: alignSong, lyricsOf: lyricsOf, commitFile: lyrCommitFile, getArtists: () => artists.concat({ id: 'random-songs', name: 'Random Songs' }), refresh: invalidateCatalogCaches, dispatch: dispatch, putFile: putFile, slugify: slugify };
 
   const saved = localStorage.getItem(PAT_KEY);
   if (saved) {
@@ -6456,11 +6462,12 @@ window.uiConfirm = function (message) {
 </script>
 
 <script src="visualizer.js?v=20261227-screens"></script>
-<script src="make-video.js?v=20261230-pieces"></script>
+<script src="make-video.js?v=20261230-random"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20261230-pick"></script>
 <script src="pick-a-take.js?v=20261230"></script>
+<script src="random-song.js?v=20261230-move"></script>
 
 <!-- Firebase (Song Polls) — separate ES module; bridges to window.HTRPoll -->
 <script type="module">

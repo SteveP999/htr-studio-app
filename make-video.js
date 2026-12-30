@@ -724,7 +724,7 @@
     const b = $('mvLookNow'), s = S.song; if (!b) return; if (!s) { b.textContent = 'Pick a song to start.'; return; }
     const L = AUTO.looks || {}, has = (g, k) => (L[g] || {})[k];
     b.textContent = has('songs', s.id) ? 'This song has its own look.' : has('albums', Z.albumKey(s.artistId, s.album)) ? 'No look of its own yet, so it uses the album\u2019s.' : has('artists', s.artistId) ? 'No look of its own yet, so it uses the one for ' + vzArtistName() + '.' : 'Nothing saved for this song or ' + vzArtistName() + ' yet, so it gets the house look.';
-    $('mvLookOpen').href = 'https://hellotexasrecords.com/radio/?artist=' + encodeURIComponent(s.siteArtistId || s.artistId) + '&song=' + encodeURIComponent(s.id);
+    $('mvLookOpen').href = s.shareUrl || 'https://hellotexasrecords.com/radio/?artist=' + encodeURIComponent(s.siteArtistId || s.artistId) + '&song=' + encodeURIComponent(s.id);
   }
   // ---- Radio and TV player card: what people see first, saved looks, full screen pictures ----
   const ARTS = '/repos/SteveP999/htr-radio/contents/visualizer-art.json'; let artFile = null, stationsIn = false;
@@ -767,6 +767,7 @@
   }
   function vzArtistName() {
     const s = S.song; if (!s) return '';
+    if (s.artistId === 'random-songs') return s.artist || '';
     const a = ((B().getArtists && B().getArtists()) || []).find((x) => x.id === s.artistId);
     return (a && (a.name || a.displayName || a.artistName)) || s.artist || s.artistId || '';
   }
@@ -2988,5 +2989,8 @@
     document.querySelector('#view-mkvideo .mv-left').scrollIntoView(); window.scrollBy(0, -(parseFloat(getComputedStyle($('view-mkvideo')).getPropertyValue('--mvTop')) || 0));
     const pn = document.querySelector('#mvLines .mv-wp'); if (pn) $('mvLines').scrollTop = pn.previousElementSibling.offsetTop - 4;
   }
-  window.MV = { openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4, _box: boxNow };
+  // a random song was added, changed (or taken out) while Make Video already had its list
+  function songChanged(song, id) { if (!S.songs) return; const i = S.songs.findIndex((x) => x.id === id); if (i >= 0) S.songs.splice(i, 1); if (song) S.songs.push(song); if (S.song && S.song.id === id && song) S.song = song; if (built) { const a = $('mvArtist').value, v = $('mvSong').value; $('mvArtist').length = 1; fillArtists(); $('mvArtist').value = a; if (a) { fillSongs(); $('mvSong').value = v; } } }
+  async function openSong(id) { for (let i = 0; i < 100 && !S.songs; i++) await wait(100); const s = (S.songs || []).find((y) => y.id === id); if (!s) return toast('That song isn\u2019t in the list yet. Refresh and try again', true); $('mvArtist').value = s.artistId; fillSongs(); $('mvSong').value = id; await pickSong(id); }
+  window.MV = { songChanged: songChanged, openSong: openSong, openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4, _box: boxNow };
 })();
