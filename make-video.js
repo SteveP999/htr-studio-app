@@ -161,8 +161,11 @@
     for (let i = 0; i < S.lines.length; i++) { if (S.lines[i].start <= t) idx = i; else break; }
     if (idx < 0) return -1;
     const L = S.lines[idx];
-    return t < Math.min(L.end, L.start + S.cfg.maxHold) ? idx : -1;
+    return t < visEnd(L) ? idx : -1;
   }
+  // a lyric cut into pieces that sit in different spots. It is still one line: linePos[key].p = [{ i: first word, x, y, r: slant, s: size }], kept per shape like every other position
+  function piecesOf(L, c) { const q = L && ((c || S.cfg).linePos[L.key] || {}).p, a = q && q.filter((k) => k.i < L.words.length); return a && a.length > 1 ? a : null; }
+  function visEnd(L) { const v = L.start + S.cfg.maxHold; return Math.min(L.end, piecesOf(L) && L.sung ? Math.max(v, L.sung + 0.4) : v); } // pieces wait for the last word, however long the line is
 
   // ---------- backgrounds ----------
   function snapThumb(el) {
@@ -557,9 +560,9 @@
   function setSpacing(ctx, px, font) { if ('letterSpacing' in ctx) ctx.letterSpacing = (TIGHT.indexOf(font || S.cfg.font) >= 0 ? px * 0.02 : 0).toFixed(1) + 'px'; }
   function drawLyrics(ctx, t, W, H, record) {
     const idx = lineAt(t);
-    if (record) { S.hits = []; S.block = null; S.shown = idx; }
+    if (record) { S.hits = []; S.block = null; S.blocks = []; S.shown = idx; }
     if (idx < 0) return;
-    const c = S.cfg, L = S.lines[idx], vis = Math.min(L.end, L.start + c.maxHold);
+    const c = S.cfg, L = S.lines[idx], vis = visEnd(L), pcs = piecesOf(L);
     const ov = c.lineStyle[L.key] || {};
     const { family: lFamily, style: lStyle } = splitAnim(ov.anim != null ? ov.anim : c.anim);
     const lFont = ov.font != null ? ov.font : c.font;
@@ -571,12 +574,17 @@
     const lOw = ov.ow != null ? ov.ow : c.ow;
     const lWeight = lBold == null ? (HEAVY.indexOf(lFont) >= 0 ? 800 : 400) : (lBold ? 700 : 400);
     const la = clamp((t - L.start) / 0.12, 0, 1) * clamp((vis - t) / 0.12, 0, 1);
-    const pct = c.lineSize[L.key] != null ? c.lineSize[L.key] : c.box ? c.boxMax : c.size, u = H / 1080;
-    const BW = c.boxW / 100 * W, BH = c.boxH / 100 * H, maxW = c.box ? BW : W * 0.94;
+    if (pcs) pcs.forEach((q, n) => part(q, n, q.i, n + 1 < pcs.length ? pcs[n + 1].i : L.words.length)); else part(null, 0, 0, L.words.length);
+    setSpacing(ctx, 0);
+    function part(pc, pn, w0, w1) {
+    const boxed = c.box && !pc, pct = pc && pc.s != null ? pc.s : c.lineSize[L.key] != null ? c.lineSize[L.key] : boxed ? c.boxMax : c.size, u = H / 1080;
+    const from = pc && pn ? (L.words.slice(w0, w1).find((w) => !w.br) || { at: L.start }).at : L.start; // a later piece shows up when it is sung
+    const BW = c.boxW / 100 * W, BH = c.boxH / 100 * H, maxW = boxed ? BW : W * 0.94;
     let gapX, items, rows, bw, bh;
     const setRows = (fs) => {
     gapX = fs * 0.24; items = []; rows = [];
     L.words.forEach((w, i) => {
+      if (i < w0 || i >= w1) return;
       if (w.br) { items.push({ br: true }); return; }
       const st = !!c.stress[L.key + ':' + i], wfs = st ? fs * c.stressSize : fs, txt = lUpper ? w.w.toUpperCase() : w.w;
       ctx.font = fontStr(wfs, lFont, lWeight); setSpacing(ctx, wfs, lFont);
@@ -597,19 +605,19 @@
     };
     let fs = pct / 100 * H; setRows(fs);
     if (!rows.length) return;
-    if (c.box) for (let k = 0; k < 60 && (bw > BW || bh > BH); k++) { fs *= 0.95; setRows(fs); } // biggest size that fits, wrapping as it goes
-    const p = c.linePos[L.key] || { x: c.posX, y: c.posY }, tilt = (p.r != null ? p.r : c.tilt) || 0;
-    const px = p.x / 100 * W, ay = p.y / 100 * H, ax = !c.box || c.align === 'center' ? px : px + (c.align === 'left' ? -BW / 2 : BW / 2);
+    if (boxed) for (let k = 0; k < 60 && (bw > BW || bh > BH); k++) { fs *= 0.95; setRows(fs); } // biggest size that fits, wrapping as it goes
+    const p = pc || c.linePos[L.key] || { x: c.posX, y: c.posY }, tilt = (p.r != null ? p.r : c.tilt) || 0, edge = Math.min(W * 0.03, (W - bw) / 2);
+    const px = pc ? clamp(p.x / 100 * W, edge + bw / 2, W - edge - bw / 2) : p.x / 100 * W, ay = pc ? clamp(p.y / 100 * H, bh / 2 + H * 0.02, H * 0.98 - bh / 2) : p.y / 100 * H, ax = pc ? px : !c.box || c.align === 'center' ? px : px + (c.align === 'left' ? -BW / 2 : BW / 2);
     ctx.save(); if (tilt) { ctx.translate(px, ay); ctx.rotate(tilt * Math.PI / 180); ctx.translate(-px, -ay); }
-    const bx = c.align === 'left' ? ax : c.align === 'right' ? ax - bw : ax - bw / 2, by = ay - bh / 2;
-    if (record) S.block = { x: bx, y: by, w: bw, h: bh, key: L.key, idx: idx };
+    const bx = pc ? px - bw / 2 : c.align === 'left' ? ax : c.align === 'right' ? ax - bw : ax - bw / 2, by = ay - bh / 2;
+    if (record) { const bk = { x: bx, y: by, w: bw, h: bh, key: L.key, idx: idx, pn: pc ? pn : null, cx: px, cy: ay, a: tilt * Math.PI / 180 }; S.blocks.push(bk); if (!S.block) S.block = bk; }
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round'; ctx.miterLimit = 2;
     let y = by;
     rows.forEach((r) => {
       let x = c.align === 'left' ? bx : c.align === 'right' ? bx + bw - r.w : bx + (bw - r.w) / 2;
       const cy = y + r.h / 2;
       r.it.forEach((it) => {
-        const e = lFamily === 'word' ? (t - it.at) : (t - L.start);
+        const e = lFamily === 'word' ? (t - it.at) : (t - from);
         let op = 1, sc = 1, dx = 0, dy = 0, blur = 0;
         let col = it.st ? lHi : lText;
         if (lFamily === 'karaoke') col = (t >= it.at) ? lHi : lText;
@@ -619,7 +627,7 @@
         else if (lStyle === 'dissolve') { const q = clamp(e / 0.4, 0, 1); op = q; blur = 14 * u * (1 - q); }
         else if (lStyle === 'drift') { const q = easeOut(clamp(e / 0.9, 0, 1)); op = clamp(e / 0.55, 0, 1); dy = 50 * u * (1 - q); blur = 8 * u * (1 - q); }
         if (lFamily === 'word' && it.st && e >= 0 && e < 0.4) sc *= 1.35 - 0.35 * easeOut(e / 0.4);
-        if (record) S.hits.push({ x: x, y: cy - r.h / 2, w: it.w, h: r.h, key: L.key + ':' + it.i });
+        if (record) S.hits.push({ x: x, y: cy - r.h / 2, w: it.w, h: r.h, key: L.key + ':' + it.i, pn: pc ? pn : null });
         const a = op * la;
         if (a > 0.001) {
           ctx.save();
@@ -638,12 +646,13 @@
       });
       y += r.h;
     });
-    ctx.restore(); setSpacing(ctx, 0);
+    ctx.restore();
+    }
   }
   // ---- the box you drag around on the preview ----
   function boxGeo() { // center, slant and half sizes in full-size pixels; the box only exists on the lyric video, not the visualizer
     const c = S.cfg, [W, Q] = SIZES[S.fmt], k = S.shown >= 0 && S.lines[S.shown] ? S.lines[S.shown].key : null, p = (k && c.linePos[k]) || { x: c.posX, y: c.posY };
-    return { on: c.box && !c.viz && S.lyricsOn && !S.rec && !S.looksMode && H.mode !== 'hooks', key: k, x: p.x / 100 * W, y: p.y / 100 * Q, a: ((p.r != null ? p.r : c.tilt) || 0) * Math.PI / 180, w: c.boxW / 200 * W, h: c.boxH / 200 * Q };
+    return { on: c.box && !(k && piecesOf(S.lines[S.shown])) && !c.viz && S.lyricsOn && !S.rec && !S.looksMode && H.mode !== 'hooks', key: k, x: p.x / 100 * W, y: p.y / 100 * Q, a: ((p.r != null ? p.r : c.tilt) || 0) * Math.PI / 180, w: c.boxW / 200 * W, h: c.boxH / 200 * Q };
   }
   const unTurn = (g, p) => { const dx = p.x - g.x, dy = p.y - g.y, c = Math.cos(-g.a), s = Math.sin(-g.a); return { x: g.x + dx * c - dy * s, y: g.y + dx * s + dy * c }; }; // where a point would be if nothing was slanted
   const KNOB = 70;
@@ -654,7 +663,14 @@
     if (ex && ey) return 'both'; if (ex && iny) return 'w'; if (ey && inx) return 'h'; return inx && iny ? 'move' : null;
   }
   function boxNow() { const g = boxGeo(), [, H] = SIZES[S.fmt], up = g.y - Math.cos(g.a) * (g.h + KNOB); g.ky = up < 24 && g.y + Math.cos(g.a) * (g.h + KNOB) < H ? g.h + KNOB : up < 24 ? -g.h + KNOB : -g.h - KNOB; return g; } // the knob sits above the box, or below it when there is no room
+  function drawPieces(ctx) { // paused: show that each piece can be grabbed on its own
+    if (S.rec || S.cfg.viz || !S.lyricsOn || S.looksMode || H.mode === 'hooks') return;
+    (S.blocks || []).forEach((b) => { if (b.pn == null) return; const m = 14, on = S.piece && S.piece.key === b.key && S.piece.n === b.pn;
+      ctx.save(); ctx.setTransform(PREVIEW_SCALE, 0, 0, PREVIEW_SCALE, 0, 0); ctx.translate(b.cx, b.cy); ctx.rotate(b.a); ctx.beginPath(); ctx.rect(b.x - b.cx - m, b.y - b.cy - m, b.w + 2 * m, b.h + 2 * m);
+      ctx.lineWidth = on ? 9 : 7; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke(); ctx.setLineDash(on ? [] : [16, 10]); ctx.lineWidth = on ? 4 : 3; ctx.strokeStyle = on ? '#ffd23f' : '#4fd8ff'; ctx.stroke(); ctx.restore(); });
+  }
   function drawBox(ctx) {
+    drawPieces(ctx);
     const g = boxNow(); if (!g.on) return; const s = PREVIEW_SCALE;
     ctx.save(); ctx.setTransform(s, 0, 0, s, 0, 0); ctx.translate(g.x, g.y); ctx.rotate(g.a);
     const line = (w, col) => { ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath(); ctx.rect(-g.w, -g.h, g.w * 2, g.h * 2); ctx.moveTo(0, Math.sign(g.ky) * Math.min(g.h, Math.abs(g.ky))); ctx.lineTo(0, g.ky); ctx.stroke(); };
@@ -777,7 +793,7 @@
     if (S.cfg.viz) {
       vzDraw(ctx, fmt, t, bgT != null ? bgT : t, W, H, scale, totalOverride, lyrics);
       drawEnd(ctx, fmt, t, W, H);
-      if (record) { S.hits = []; S.block = null; S.shown = lineAt(t + S.cfg.offset); }
+      if (record) { S.hits = []; S.block = null; S.blocks = []; S.shown = lineAt(t + S.cfg.offset); }
       return;
     }
     drawBackground(ctx, fmt, bgT != null ? bgT : t, W, H, totalOverride);
@@ -786,7 +802,7 @@
     drawStory(ctx, fmt, t, bgT != null ? bgT : t, W, H, totalOverride);
     { const o = storyTimes(); if (!o || o.logo0 == null || t < o.logo0) drawLogo(ctx, fmt, W, H); }
     if (lyrics) layDraw(fmt, () => drawLyrics(ctx, t + S.cfg.offset, W, H, record));
-    else if (record) { S.hits = []; S.block = null; S.shown = lineAt(t + S.cfg.offset); }
+    else if (record) { S.hits = []; S.block = null; S.blocks = []; S.shown = lineAt(t + S.cfg.offset); }
   }
 
   // ---------- main loop ----------
@@ -1045,6 +1061,7 @@
   .mv-spic .mv-ib{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.65);border-radius:6px;font-size:11px;padding:2px 6px}
   .mv-ib[data-evw]{font-size:12px;font-weight:600;color:var(--warn);background:#2a2115;border:1px solid #6b5327;border-radius:6px;padding:3px 7px} .mv-ib[data-evw].on,.mv-ib[data-evw]:hover{color:#1a1200;background:var(--warn);border-color:var(--warn)}
   .mv-wp{padding:8px 12px 10px;background:#0b0907;border-bottom:1px solid var(--line)} .mv-wbar{position:relative;height:58px;background:var(--panel2);border-radius:8px;overflow:hidden;user-select:none}
+  .mv-pcs{padding:8px 12px 10px;background:#0b0907;border-bottom:1px solid var(--line)} .mv-pw{display:flex;flex-wrap:wrap;align-items:center;row-gap:6px;font-size:15px} .mv-pg{width:18px;height:28px;margin:0 2px;padding:0;border:0;background:none;color:#fff;cursor:pointer;border-radius:5px;position:relative;font-size:13px} .mv-pg:not(.on)::after{content:'';position:absolute;left:8px;top:5px;bottom:5px;border-left:2px dotted #6d6556} .mv-pg:hover{background:var(--panel2)} .mv-ib[data-evp].on{color:#4fd8ff} .mv-pg.on{background:var(--red);width:26px;margin:0 6px}
   .mv-wd{position:absolute;top:4px;height:23px;line-height:21px;padding:0 7px;border-left:3px solid var(--warn);background:#3a2d1c;border-radius:0 6px 6px 0;font-size:13px;white-space:nowrap;cursor:ew-resize;touch-action:none} .mv-wd.lo{top:31px} .mv-wd.ok{border-color:var(--ok);background:#1f3320} .mv-wd.drag{z-index:3;background:var(--red)}
   .mv-wph{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
   .mv-tip{margin:6px 2px 0} .mv-tip summary{cursor:pointer}
@@ -1145,7 +1162,7 @@
           <button class="btn btn-red mv-sm" id="mvTsSave" disabled>Lyrics saved</button>
         </div>
         <div class="mv-dim" id="mvTimeMsg" style="margin:6px 2px 0;color:var(--warn)"></div>
-        <details class="mv-dim mv-tip"><summary>How this works</summary>Fix a line right here: edit the time or the words and press Enter. To re-time by ear, click the line, play, and press <b>Enter</b> the moment it’s sung (&#9201; does the same). Changes show in the preview immediately; <b>Save lyric changes</b> writes them to the song’s timestamps. Drag the lyrics on the picture to move them, click a word there to stress it, Space plays and pauses.</details>
+        <details class="mv-dim mv-tip"><summary>How this works</summary>Fix a line right here: edit the time or the words and press Enter. To re-time by ear, click the line, play, and press <b>Enter</b> the moment it’s sung (&#9201; does the same). Changes show in the preview immediately; <b>Save lyric changes</b> writes them to the song’s timestamps. <b>pieces</b> puts parts of one lyric in different spots. Drag the lyrics on the picture to move them, click a word there to stress it, Space plays and pauses.</details>
         <div id="mvLines" class="mv-lines"></div>
         </div>
         <div id="mvHooksPane" class="hidden">
@@ -1343,8 +1360,10 @@
   // ---------- controls ----------
   function tgtKey() { const i = S.shown >= 0 ? S.shown : S.pick; return i >= 0 && S.lines[i] ? S.lines[i].key : null; }
   const LINE_STYLE_KEYS = ['anim', 'font', 'text', 'hi', 'out', 'ow', 'bold', 'upper'];
+  function tgtPiece() { const i = S.shown >= 0 ? S.shown : S.pick, L = S.lines[i], q = L && S.move === 'line' && piecesOf(L); return q ? q[S.piece && S.piece.key === L.key && q[S.piece.n] ? S.piece.n : 0] : null; } // "This line only" + pieces = the piece you clicked last
   function getVal(k) {
-    const c = S.cfg, key = tgtKey();
+    const c = S.cfg, key = tgtKey(), pc = tgtPiece();
+    if (pc) { if (k === 'posX') return pc.x; if (k === 'posY') return pc.y; if (k === 'tilt') return pc.r != null ? pc.r : c.tilt; if (k === 'size') return pc.s != null ? pc.s : c.lineSize[key] != null ? c.lineSize[key] : c.size; }
     if (S.move === 'line' && key) {
       if (k === 'size') return c.lineSize[key] != null ? c.lineSize[key] : c.box ? c.boxMax : c.size;
       if (k === 'tilt' && c.linePos[key] && c.linePos[key].r != null) return c.linePos[key].r;
@@ -1354,8 +1373,9 @@
     return c[k];
   }
   function setVal(k, v) {
-    const c = S.cfg, key = tgtKey();
-    if (S.move === 'line' && key && (k === 'size' || k === 'posX' || k === 'posY' || k === 'tilt')) {
+    const c = S.cfg, key = tgtKey(), pc = tgtPiece(), pk = { posX: 'x', posY: 'y', tilt: 'r', size: 's' }[k];
+    if (pc && pk) pc[pk] = v;
+    else if (S.move === 'line' && key && (k === 'size' || k === 'posX' || k === 'posY' || k === 'tilt')) {
       const fresh = c.lineSize[key] == null && !c.linePos[key] && !c.lineStyle[key];
       if (k === 'size') c.lineSize[key] = v;
       else { const p = c.linePos[key] || { x: c.posX, y: c.posY }; p[k === 'posX' ? 'x' : k === 'posY' ? 'y' : 'r'] = v; c.linePos[key] = p; }
@@ -1367,9 +1387,10 @@
     } else c[k] = v;
     S.dirty = true;
   }
-  function setPos(x, y, key) {
-    const c = S.cfg;
-    if (S.move === 'line' && key) { const fresh = c.lineSize[key] == null && !c.linePos[key]; c.linePos[key] = Object.assign({}, c.linePos[key], { x: x, y: y }); if (fresh) renderLines(); }
+  function setPos(x, y, key, piece) {
+    const c = S.cfg, pc = piece || (key && tgtPiece());
+    if (pc) { pc.x = x; pc.y = y; }
+    else if (S.move === 'line' && key) { const fresh = c.lineSize[key] == null && !c.linePos[key]; c.linePos[key] = Object.assign({}, c.linePos[key], { x: x, y: y }); if (fresh) renderLines(); }
     else { c.posX = x; c.posY = y; }
     S.dirty = true; syncControls();
   }
@@ -1408,7 +1429,7 @@
     if (fl) fl.textContent = S.total ? ('Final video length: ' + fmtS(finalLen()) + ' \u2014 song itself is ' + fmtS(S.total)) : '';
     storyNote();
     const k = tgtKey();
-    document.querySelector('#view-mkvideo [data-show="size"]').previousElementSibling.textContent = (S.move === 'line' ? (k ? 'Caption size (this line)' : 'Caption size (pick a line)') : 'Caption size (all lines)');
+    document.querySelector('#view-mkvideo [data-show="size"]').previousElementSibling.textContent = (S.move === 'line' ? (tgtPiece() ? 'Caption size (this piece)' : k ? 'Caption size (this line)' : 'Caption size (pick a line)') : 'Caption size (all lines)');
   }
   // where the lyrics sit and how big they are belongs to each shape; fonts, colors and everything else are shared
   const LAY = ['size', 'posX', 'posY', 'linePos', 'lineSize', 'ori', 'vRows', 'align', 'tilt', 'box', 'boxW', 'boxH', 'boxMax', 'boxed'];
@@ -1445,15 +1466,22 @@
         + (own ? '<span class="mv-tag" title="This line has its own size/position">own look</span><button class="mv-ib" data-reset="' + i + '" title="Reset this line to the all-lines look">&#8634;</button>' : '')
         + (e.marker ? '' : '<button class="mv-ib" data-evclr="' + e.id + '" title="Clear the screen after this line (adds a [gap]; if the song is playing inside this line, it lands at the playhead)">&#8676;&#8677;</button>'
           + '<button class="mv-ib' + (S.wOpen === e.id ? ' on' : '') + '" data-evw="' + e.id + '" title="Move single words: drag them, tap them in, or take out a pause">words</button>'
+          + '<button class="mv-ib' + (S.pOpen === e.id || piecesOf(L) ? ' on' : '') + '" data-evp="' + e.id + '" title="Put parts of this lyric in different spots on the screen. It stays one lyric, so nothing leaves until all of it has been sung">pieces</button>'
           + '<button class="mv-ib" data-evsplit="' + e.id + '" title="Split into two lines. Click in the words where you want the cut first (or press Shift+Enter there); otherwise it cuts at the comma. The comma goes away and the new line gets a capital">&#9986;</button>'
           + '<button class="mv-ib" data-evmerge="' + e.id + '" title="Merge the next line into this one (it becomes a second row of this caption)">&#8681;</button>')
-        + '<button class="mv-ib" data-evdel="' + e.id + '" title="Delete this line">&#10005;</button></div>' + (L && S.wOpen === e.id && L.words.some((w) => !w.br) ? wordsPanel(L) : '');
+        + '<button class="mv-ib" data-evdel="' + e.id + '" title="Delete this line">&#10005;</button></div>' + (L && S.wOpen === e.id && L.words.some((w) => !w.br) ? wordsPanel(L) : L && S.pOpen === e.id ? piecesPanel(L) : '');
     }).join('');
     box.scrollTop = keep;
     S._marked = null;
   }
   // ---------- lyric edits (saved back to data/lyrics/<song>-timestamps.txt) ----------
   function evById(id) { return S.ev.find((e) => e.id === +id); }
+  function piecesKeep(q, o, L) { // the words of a line changed: keep each cut next to the word it was next to
+    if (!q.p) return q; const w = (x) => (x.br ? '/' : x.w), a = o.words.map(w), b = L.words.map(w), d = b.length - a.length; if (a.join(' ') === b.join(' ')) return q;
+    let same = 0; while (same < a.length && same < b.length && a[same] === b[same]) same++;
+    const seen = {}, p = q.p.map((k) => Object.assign({}, k, { i: k.i <= same ? k.i : Math.max(same, k.i + d) })).filter((k, n) => (n === 0 || k.i > 0 && k.i < b.length) && !seen[k.i] && (seen[k.i] = 1));
+    if (p.length > 1) return Object.assign({}, q, { p: p }); if (q.auto) return null; q = Object.assign({}, q); delete q.p; return q;
+  }
   function tsPush() { S.tsHist.push(JSON.stringify({ ev: S.ev, lp: S.cfg.linePos, ls: S.cfg.lineSize, st: S.cfg.stress, lst: S.cfg.lineStyle, wj: S.wjs, lay: S.lay, fmt: S.fmt })); if (S.tsHist.length > 100) S.tsHist.shift(); }
   function tsCommit() {
     // carry per-line looks (position / size / stressed words / style overrides) over to the edited line's new key
@@ -1463,12 +1491,12 @@
     const c = S.cfg, lp = {}, ls = {}, st = {}, lst = {};
     S.lines.forEach((L) => {
       const o = oldK[L.evId]; if (!o) return;
-      if (c.linePos[o.key]) lp[L.key] = c.linePos[o.key];
+      if (c.linePos[o.key]) lp[L.key] = piecesKeep(c.linePos[o.key], o, L); if (!lp[L.key]) delete lp[L.key];
       if (c.lineSize[o.key] != null) ls[L.key] = c.lineSize[o.key];
       if (c.lineStyle[o.key]) lst[L.key] = c.lineStyle[o.key];
       Object.keys(c.stress).forEach((k) => { const cut = k.lastIndexOf(':'); if (k.slice(0, cut) === o.key && +k.slice(cut + 1) < L.words.length) st[L.key + ':' + k.slice(cut + 1)] = c.stress[k]; });
     });
-    const oth = S.lay[S.fmt === '16' ? '9' : '16']; if (oth) { const p2 = {}, s2 = {}; S.lines.forEach((L) => { const o = oldK[L.evId]; if (!o) return; if ((oth.linePos || {})[o.key]) p2[L.key] = oth.linePos[o.key]; if ((oth.lineSize || {})[o.key] != null) s2[L.key] = oth.lineSize[o.key]; }); oth.linePos = p2; oth.lineSize = s2; }
+    const oth = S.lay[S.fmt === '16' ? '9' : '16']; if (oth) { const p2 = {}, s2 = {}; S.lines.forEach((L) => { const o = oldK[L.evId]; if (!o) return; if ((oth.linePos || {})[o.key]) { p2[L.key] = piecesKeep(oth.linePos[o.key], o, L); if (!p2[L.key]) delete p2[L.key]; } if ((oth.lineSize || {})[o.key] != null) s2[L.key] = oth.lineSize[o.key]; }); oth.linePos = p2; oth.lineSize = s2; }
     c.linePos = lp; c.lineSize = ls; c.stress = st; c.lineStyle = lst; renderBg();
     S.tsDirty = true; S.dirty = true; S.shown = -1; S._marked = null;
     renderLines(); syncControls();
@@ -1496,7 +1524,10 @@
     const ord = S.ev.slice().sort((a, b) => a.t - b.t), n = ord[ord.indexOf(e) + 1];
     if (!n) return toast('This is the last line \u2014 nothing to merge', true);
     if (n.marker) return toast('A ' + n.text + ' marker sits right after this line \u2014 delete it first if you really want them together', true);
-    tsPush(); e.text = e.text + ' / ' + n.text; S.ev.splice(S.ev.indexOf(n), 1); S.sel = e.id; tsCommit();
+    const la = lineOf(e.id), lb = lineOf(n.id), ats = la && lb ? wordsOf(la).concat(wordsOf(lb)).map((w) => w.at) : null;
+    tsPush(); e.text = e.text + ' / ' + n.text; S.ev.splice(S.ev.indexOf(n), 1); S.sel = e.id;
+    if (ats && !wordRun(e.text.split(/\s+/).filter((w) => w && w !== '/' && w !== '|'), e.t, S.flat)) wordsPut(e, ats); // timed by hand: remember when the second half starts
+    tsCommit();
     toast('Merged \u2014 the caption now shows two rows');
   }
   // split a caption in two. Where: the cursor if it's in the words, else a / or comma, else the middle. The second half starts when it's really sung.
@@ -1565,6 +1596,43 @@
         : '<button class="btn btn-ghost mv-sm" data-wa="play">&#9654; Hear it</button><button class="btn btn-blue mv-sm" data-wa="tap">Tap the words</button><button class="btn btn-ghost mv-sm" data-wa="smooth" title="Closes up any long waits between words">Take out the pauses</button>'
           + (twins ? '<button class="btn btn-ghost mv-sm" data-wa="copy" title="Every other line with these same words gets this rhythm, from its own start time">Use on the other ' + twins + ' like it</button>' : '') + '<span class="mv-dim">Drag a word to move it.</span>') + '</div></div>';
   }
+  // ---- pieces: one lyric, several spots ----
+  const layBoth = (fn) => { fn(S.cfg); const o = S.lay[S.fmt === '16' ? '9' : '16']; if (o) { o.linePos = o.linePos || {}; fn(o); } }; // cuts are the same in both shapes, spots are not
+  const spot = (n, of) => { const f = of > 1 ? n / (of - 1) : 0; return { x: 28 + 44 * f, y: 24 + 52 * f }; }; // top left to bottom right
+  function cutsSet(L, cuts) { // cuts = index of the first word of every piece after the first
+    cuts = Array.from(new Set(cuts)).filter((i) => i > 0 && i < L.words.length).sort((a, b) => a - b); tsPush();
+    layBoth((c) => {
+      const was = c.linePos[L.key], old = piecesOf(L, c) || []; if (!cuts.length) { if (was) { delete was.p; if (was.auto) delete c.linePos[L.key]; } return; }
+      const at = [0].concat(cuts), fresh = !old.length || old.length === 2 && at.length === 2; // moving the one cut keeps the two spots
+      const p = at.map((i, n) => Object.assign({}, fresh && old[n] ? old[n] : old.find((q) => q.i === i) || spot(n, at.length), { i: i }));
+      c.linePos[L.key] = Object.assign({}, was || { x: c.posX, y: c.posY, auto: 1 }, { p: p });
+    });
+    S.piece = { key: L.key, n: 0 }; S.dirty = true; if (!audio.paused) audio.pause(); S.previewT = null; S.shown = -1; jumpToLine(S.lines.indexOf(L));
+  }
+  function piecesOpen(id) {
+    const L = lineOf(id), e = evById(id); if (!L) return; if (S.pOpen === id) { S.pOpen = null; caretAt = { id: 0, pos: 0 }; return renderLines(); }
+    S.pOpen = id; S.wOpen = null; wordTapStop(); const at = caretAt.id === id ? caretAt.pos : 0; caretAt = { id: 0, pos: 0 };
+    if (piecesOf(L)) return jumpToLine(S.lines.indexOf(L));
+    const br = L.words.map((w, i) => (w.br ? i + 1 : 0)).filter(Boolean); if (br.length) return cutsSet(L, br);
+    if (at > 0 && at < e.text.length) { const i = cutAt(e.text, at), n = i > 0 ? Z.cleanLine(e.text.slice(0, i)).split(/\s+/).filter(Boolean).length : 0; if (n > 0 && n < L.words.length) return cutsSet(L, [n]); }
+    jumpToLine(S.lines.indexOf(L));
+  }
+  const pieceTwins = (L) => { const k = sameKey(L.text); return S.lines.filter((x) => x !== L && sameKey(x.text) === k && x.words.length === L.words.length); };
+  function piecesPanel(L) {
+    const p = piecesOf(L), cut = p ? p.map((q) => q.i) : [], tw = p ? pieceTwins(L).length : 0; let prev = false;
+    return '<div class="mv-pcs" data-pp="' + L.evId + '"><div class="mv-pw">' + L.words.map((w, i) => { if (w.br) return ''; const c = cut.indexOf(i) > 0, g = prev ? '<button class="mv-pg' + (c ? ' on' : '') + '" data-pcut="' + i + '" title="' + (c ? 'Take this cut out' : 'Cut here') + '">' + (c ? '&#9986;' : '') + '</button>' : ''; prev = true; return g + '<span>' + esc(w.w) + '</span>'; }).join('') + '</div><div class="mv-row" style="flex-wrap:wrap;margin:6px 0 0">'
+      + (p ? '<button class="btn btn-ghost mv-sm" data-pa="off">Back to one block</button>' + (tw ? '<button class="btn btn-ghost mv-sm" data-pa="copy" title="Every other line with these same words gets the same pieces in the same spots">Use on the other ' + tw + ' like it</button>' : '')
+        + '<span class="mv-dim">Drag each piece on the picture. To size or slant one piece, click it, then pick <b>This line only</b> under Lyrics look.</span>' : '<span class="mv-dim">Click between two words to cut there. Then drag each piece on the picture.</span>') + '</div></div>';
+  }
+  function wirePieces() {
+    $('mvLines').addEventListener('click', (e) => {
+      const o = e.target.closest('[data-evp]'); if (o) { e.stopImmediatePropagation(); piecesOpen(+o.dataset.evp); const pn = $('mvLines').querySelector('.mv-pcs'), box = $('mvLines'); if (pn) { const y = pn.previousElementSibling.offsetTop; if (y < box.scrollTop || pn.offsetTop + pn.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = y - 4; } return; }
+      const pn = e.target.closest('[data-pp]'); if (!pn) return; e.stopImmediatePropagation(); const L = lineOf(+pn.dataset.pp); if (!L) return; const p = piecesOf(L), cuts = p ? p.slice(1).map((q) => q.i) : [];
+      const g = e.target.closest('[data-pcut]'); if (g) { const i = +g.dataset.pcut, k = cuts.indexOf(i); if (k >= 0) cuts.splice(k, 1); else cuts.push(i); return cutsSet(L, cuts); }
+      const a = e.target.closest('[data-pa]'); if (!a) return; if (a.dataset.pa === 'off') return cutsSet(L, []);
+      const tw = pieceTwins(L); tsPush(); layBoth((c) => { const src = c.linePos[L.key]; if (src) tw.forEach((x) => { c.linePos[x.key] = clone(src); }); }); S.dirty = true; renderLines(); toast('Same pieces on ' + tw.length + ' more line' + (tw.length > 1 ? 's' : ''));
+    }, true);
+  }
   function playLine(L, lead) { ensureGraph(); S.previewT = null; H.play = null; audio.currentTime = Math.max(0, L.start - S.cfg.offset - lead); S.stopAt = Math.min(wordsRange(L)[1] - S.cfg.offset + 0.4, S.total || 1e9); audio.play().catch((e) => toast('Audio: ' + e.message, true)); }
   function wordTapStop() { S.tap = null; }
   function wordTap() {
@@ -1574,7 +1642,7 @@
   function wireWords() {
     const box = $('mvLines');
     box.addEventListener('click', (e) => {
-      const o = e.target.closest('[data-evw]'); if (o) { e.stopImmediatePropagation(); const id = +o.dataset.evw; wordTapStop(); S.wOpen = S.wOpen === id ? null : id; renderLines(); const pn = box.querySelector('.mv-wp'); if (pn) { const row = pn.previousElementSibling, y = row.offsetTop; if (y < box.scrollTop || pn.offsetTop + pn.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = y - 4; } return; }
+      const o = e.target.closest('[data-evw]'); if (o) { e.stopImmediatePropagation(); const id = +o.dataset.evw; wordTapStop(); S.pOpen = null; S.wOpen = S.wOpen === id ? null : id; renderLines(); const pn = box.querySelector('.mv-wp'); if (pn) { const row = pn.previousElementSibling, y = row.offsetTop; if (y < box.scrollTop || pn.offsetTop + pn.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = y - 4; } return; }
       const pn = e.target.closest('[data-wp]'); if (!pn) return; e.stopImmediatePropagation(); const b = e.target.closest('[data-wa]'), id = +pn.dataset.wp, L = lineOf(id); if (!b || !L) return; b.blur();
       const a = b.dataset.wa; if (a === 'play') playLine(L, 0.8); else if (a === 'smooth') wordsSmooth(id); else if (a === 'copy') wordsCopy(id); else if (a === 'hit') wordTap(); else if (a === 'stop') { wordTapStop(); audio.pause(); renderLines(); }
       else if (a === 'tap') { S.tap = { id: id, at: [] }; playLine(L, 2); S.stopAt = null; renderLines(); }
@@ -1653,7 +1721,7 @@
     const L = S.lines[i]; if (!L) return;
     const words = L.words.filter((w) => !w.br), last = words.length ? words[words.length - 1].at : L.start;
     S.pick = i; S.sel = L.evId;
-    audio.currentTime = Math.max(0, Math.min(last + 0.45, Math.min(L.end, L.start + S.cfg.maxHold) - 0.15) - S.cfg.offset);
+    audio.currentTime = Math.max(0, Math.min(last + 0.45, visEnd(L) - 0.15) - S.cfg.offset);
     renderLines(); syncControls();
   }
 
@@ -2688,16 +2756,16 @@
     seek.onchange = () => { S.seeking = false; };
     // canvas: drag the lyric block, click a word to stress it
     const toFull = (e) => { const r = cv.getBoundingClientRect(), [W, H] = SIZES[S.fmt]; return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
-    const flat = (p) => unTurn(boxGeo(), p); // the word boxes are kept unslanted, so slide the pointer back to match
-    const inBlock = (p) => { p = flat(p); const b = S.block, pad = 24; return b && p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad; };
+    const flat = (p, b) => unTurn({ x: b.cx, y: b.cy, a: b.a }, p); // the word boxes are kept unslanted, so slide the pointer back to match
+    const inBlock = (p) => (S.blocks || []).slice().reverse().find((b) => { const q = flat(p, b), pad = 24; return q.x >= b.x - pad && q.x <= b.x + b.w + pad && q.y >= b.y - pad && q.y <= b.y + b.h + pad; });
     cv.addEventListener('pointerdown', (e) => {
       const p = toFull(e), g = boxNow(), how = S.rec ? null : boxGrab(g, p);
       if (how && how !== 'move') { S.drag = { how: how, g: g }; if (!audio.paused) audio.pause(); cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
       if (S.rec || (!inBlock(p) && !how)) return;
       if (how && !S.block) { const c = S.cfg; S.drag = { sx: p.x, sy: p.y, ox: g.x / SIZES[S.fmt][0] * 100, oy: g.y / SIZES[S.fmt][1] * 100, key: g.key, moved: false }; cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
-      const b = S.block, L = S.lines[b.idx], c = S.cfg;
-      const cur = (S.move === 'line' && c.linePos[L.key]) || { x: c.posX, y: c.posY };
-      S.drag = { sx: p.x, sy: p.y, ox: cur.x, oy: cur.y, key: L.key, idx: b.idx, hit: ((q) => S.hits.find((h) => q.x >= h.x && q.x <= h.x + h.w && q.y >= h.y && q.y <= h.y + h.h))(flat(p)), moved: false };
+      const b = inBlock(p) || S.block, L = S.lines[b.idx], c = S.cfg, pc = b.pn != null ? piecesOf(L)[b.pn] : null; S.piece = pc ? { key: L.key, n: b.pn } : null;
+      const cur = pc ? { x: b.cx / SIZES[S.fmt][0] * 100, y: b.cy / SIZES[S.fmt][1] * 100 } : (S.move === 'line' && c.linePos[L.key]) || { x: c.posX, y: c.posY };
+      S.drag = { sx: p.x, sy: p.y, ox: cur.x, oy: cur.y, key: L.key, idx: b.idx, pc: pc, hit: ((q) => S.hits.find((h) => h.pn === b.pn && q.x >= h.x && q.x <= h.x + h.w && q.y >= h.y && q.y <= h.y + h.h))(flat(p, b)), moved: false };
       S.pick = b.idx; cv.setPointerCapture(e.pointerId); e.preventDefault();
     });
     cv.addEventListener('pointermove', (e) => {
@@ -2713,7 +2781,7 @@
       const [W, H] = SIZES[S.fmt], dx = p.x - d.sx, dy = p.y - d.sy;
       if (!d.moved && Math.hypot(dx, dy) < 8) return;
       d.moved = true; cv.style.cursor = 'grabbing';
-      setPos(clamp(d.ox + dx / W * 100, 2, 98), clamp(d.oy + dy / H * 100, 2, 98), d.key);
+      setPos(clamp(d.ox + dx / W * 100, 2, 98), clamp(d.oy + dy / H * 100, 2, 98), d.key, d.pc);
     });
     cv.addEventListener('pointerup', () => {
       const d = S.drag; S.drag = null; if (!d) return;
@@ -2795,7 +2863,7 @@
     });
     $('mvCvLogo').onchange = function () { S.cfg.cvLogo = this.checked; S.dirty = true; syncControls(); };
     $('mvLogoClear').onclick = () => { S.logo[S.fmt] = null; S.dirty = true; renderLogo(); };
-    wireBasics(); wireWords();
+    wireBasics(); wireWords(); wirePieces();
     $('mvVizBoth').onclick = () => makeSet([{ viz: true, fmt: '16' }, { viz: true, fmt: '9' }]);
     $('mvAllFour').onclick = () => makeSet([{ viz: false, fmt: '16' }, { viz: false, fmt: '9' }, { viz: true, fmt: '16' }, { viz: true, fmt: '9' }]);
     $('mvSave').onclick = () => saveSetup();
