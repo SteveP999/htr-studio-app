@@ -32,6 +32,7 @@
     anim: 'word:pop', font: 'Bebas Neue', text: '#ffffff', hi: '#e6bd52', out: '#101010', size: 5.5, stressSize: 1.5, ow: 6,
     upper: true, ori: 'h', vRows: 1, align: 'center', posX: 50, posY: 80, offset: 0, maxHold: 10,
     crossfade: 1, transition: 'dissolve', endFade: 4, endHold: 2, introHold: 0, kenburns: true, linePos: {}, lineSize: {}, stress: {}, lineStyle: {},
+    tilt: 0, box: false, boxW: 60, boxH: 30, boxMax: 14, // slanted lyrics, and lyrics kept inside a box (a sign, a screen, a page) on the picture
     logoPos: 'br', logoSize: 10, logoOpacity: 100,
     cv: false, cvFit: 'fit', cvGone: null, cvBack: null, cvIn: 2.5, cvX: 2, cvLogo: true, cvLogoLen: 4, // album art opens and closes the video
     viz: false
@@ -49,6 +50,10 @@
     stressSize: ['Stressed word size', 1, 2.6, 0.1, (v) => v.toFixed(1) + '\u00d7'],
     posX: ['Horizontal', 2, 98, 0.5, (v) => Math.round(v) + '%'],
     posY: ['Vertical', 2, 98, 0.5, (v) => Math.round(v) + '%'],
+    tilt: ['Slant', -45, 45, 0.5, (v) => (v ? Math.abs(v) + '\u00b0, right side ' + (v < 0 ? 'up' : 'down') : 'level')],
+    boxW: ['Box width', 8, 100, 0.5, (v) => Math.round(v) + '%'],
+    boxH: ['Box height', 4, 100, 0.5, (v) => Math.round(v) + '%'],
+    boxMax: ['Biggest the words get', 3, 40, 0.5, (v) => v.toFixed(1)],
     vRows: ['Words per row (vertical layout)', 1, 4, 1, (v) => String(v)],
     ow: ['Outline width', 0, 14, 1, (v) => v + 'px'],
     offset: ['Timing nudge (+ = lyrics earlier)', -1, 1.5, 0.02, (v) => (v > 0 ? '+' : '') + v.toFixed(2) + 's'],
@@ -311,7 +316,7 @@
   function drawSeg(ctx, g, W, H, alpha, t, idx) {
     const b = g.b; if (!b.el || !b.ready) return;
     let z = 1;
-    if (b.kind === 'image' && S.cfg.kenburns) {
+    if (b.kind === 'image' && S.cfg.kenburns && !layOf(W > H ? '16' : '9').box) { // lyrics in a box sit on something in the picture, so the picture has to hold still
       const p = clamp((t - g.s) / Math.max(1, g.e - g.s), 0, 1);
       z = idx % 2 === 0 ? 1 + 0.08 * p : 1.08 - 0.08 * p;
       const o = storyTimes(); // the art doesn't zoom, so the background starts and ends unzoomed too: then only the title dissolves, not the whole picture
@@ -566,16 +571,18 @@
     const lOw = ov.ow != null ? ov.ow : c.ow;
     const lWeight = lBold == null ? (HEAVY.indexOf(lFont) >= 0 ? 800 : 400) : (lBold ? 700 : 400);
     const la = clamp((t - L.start) / 0.12, 0, 1) * clamp((vis - t) / 0.12, 0, 1);
-    const pct = c.lineSize[L.key] != null ? c.lineSize[L.key] : c.size;
-    const fs = pct / 100 * H, u = H / 1080, gapX = fs * 0.24;
-    const items = [];
+    const pct = c.lineSize[L.key] != null ? c.lineSize[L.key] : c.box ? c.boxMax : c.size, u = H / 1080;
+    const BW = c.boxW / 100 * W, BH = c.boxH / 100 * H, maxW = c.box ? BW : W * 0.94;
+    let gapX, items, rows, bw, bh;
+    const setRows = (fs) => {
+    gapX = fs * 0.24; items = []; rows = [];
     L.words.forEach((w, i) => {
       if (w.br) { items.push({ br: true }); return; }
       const st = !!c.stress[L.key + ':' + i], wfs = st ? fs * c.stressSize : fs, txt = lUpper ? w.w.toUpperCase() : w.w;
       ctx.font = fontStr(wfs, lFont, lWeight); setSpacing(ctx, wfs, lFont);
       items.push({ i: i, txt: txt, at: w.at, st: st, fs: wfs, w: ctx.measureText(txt).width });
     });
-    const rows = []; let row = [], rw = 0; const maxW = W * 0.94;
+    let row = [], rw = 0;
     const push = () => { if (row.length) rows.push({ it: row, w: rw }); row = []; rw = 0; };
     items.forEach((it) => {
       if (it.br) { push(); return; }
@@ -586,9 +593,14 @@
     push();
     if (!rows.length) return;
     rows.forEach((r) => { r.h = Math.max.apply(null, r.it.map((x) => x.fs)) * 1.08; });
-    const bw = Math.max.apply(null, rows.map((r) => r.w)), bh = rows.reduce((a, r) => a + r.h, 0);
-    const p = c.linePos[L.key] || { x: c.posX, y: c.posY };
-    const ax = p.x / 100 * W, ay = p.y / 100 * H;
+    bw = Math.max.apply(null, rows.map((r) => r.w)); bh = rows.reduce((a, r) => a + r.h, 0);
+    };
+    let fs = pct / 100 * H; setRows(fs);
+    if (!rows.length) return;
+    if (c.box) for (let k = 0; k < 60 && (bw > BW || bh > BH); k++) { fs *= 0.95; setRows(fs); } // biggest size that fits, wrapping as it goes
+    const p = c.linePos[L.key] || { x: c.posX, y: c.posY }, tilt = (p.r != null ? p.r : c.tilt) || 0;
+    const px = p.x / 100 * W, ay = p.y / 100 * H, ax = !c.box || c.align === 'center' ? px : px + (c.align === 'left' ? -BW / 2 : BW / 2);
+    ctx.save(); if (tilt) { ctx.translate(px, ay); ctx.rotate(tilt * Math.PI / 180); ctx.translate(-px, -ay); }
     const bx = c.align === 'left' ? ax : c.align === 'right' ? ax - bw : ax - bw / 2, by = ay - bh / 2;
     if (record) S.block = { x: bx, y: by, w: bw, h: bh, key: L.key, idx: idx };
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round'; ctx.miterLimit = 2;
@@ -626,7 +638,30 @@
       });
       y += r.h;
     });
-    setSpacing(ctx, 0);
+    ctx.restore(); setSpacing(ctx, 0);
+  }
+  // ---- the box you drag around on the preview ----
+  function boxGeo() { // center, slant and half sizes in full-size pixels; the box only exists on the lyric video, not the visualizer
+    const c = S.cfg, [W, Q] = SIZES[S.fmt], k = S.shown >= 0 && S.lines[S.shown] ? S.lines[S.shown].key : null, p = (k && c.linePos[k]) || { x: c.posX, y: c.posY };
+    return { on: c.box && !c.viz && S.lyricsOn && !S.rec && !S.looksMode && H.mode !== 'hooks', key: k, x: p.x / 100 * W, y: p.y / 100 * Q, a: ((p.r != null ? p.r : c.tilt) || 0) * Math.PI / 180, w: c.boxW / 200 * W, h: c.boxH / 200 * Q };
+  }
+  const unTurn = (g, p) => { const dx = p.x - g.x, dy = p.y - g.y, c = Math.cos(-g.a), s = Math.sin(-g.a); return { x: g.x + dx * c - dy * s, y: g.y + dx * s + dy * c }; }; // where a point would be if nothing was slanted
+  const KNOB = 70;
+  function boxGrab(g, p) { // what is under the pointer: the slant knob, a corner, a side, or the box itself
+    if (!g.on) return null; const q = unTurn(g, p), dx = q.x - g.x, dy = q.y - g.y, near = (x, y) => Math.hypot(dx - x, dy - y) < 34;
+    if (near(0, g.ky)) return 'turn';
+    const ex = Math.abs(Math.abs(dx) - g.w) < 26, ey = Math.abs(Math.abs(dy) - g.h) < 26, inx = Math.abs(dx) < g.w + 26, iny = Math.abs(dy) < g.h + 26;
+    if (ex && ey) return 'both'; if (ex && iny) return 'w'; if (ey && inx) return 'h'; return inx && iny ? 'move' : null;
+  }
+  function boxNow() { const g = boxGeo(), [, H] = SIZES[S.fmt], up = g.y - Math.cos(g.a) * (g.h + KNOB); g.ky = up < 24 && g.y + Math.cos(g.a) * (g.h + KNOB) < H ? g.h + KNOB : up < 24 ? -g.h + KNOB : -g.h - KNOB; return g; } // the knob sits above the box, or below it when there is no room
+  function drawBox(ctx) {
+    const g = boxNow(); if (!g.on) return; const s = PREVIEW_SCALE;
+    ctx.save(); ctx.setTransform(s, 0, 0, s, 0, 0); ctx.translate(g.x, g.y); ctx.rotate(g.a);
+    const line = (w, col) => { ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath(); ctx.rect(-g.w, -g.h, g.w * 2, g.h * 2); ctx.moveTo(0, Math.sign(g.ky) * Math.min(g.h, Math.abs(g.ky))); ctx.lineTo(0, g.ky); ctx.stroke(); };
+    line(8, 'rgba(0,0,0,.6)'); line(3, '#4fd8ff');
+    const dot = (x, y, r, c) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#101010'; ctx.stroke(); };
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach((k) => dot(k[0] * g.w, k[1] * g.h, 13, '#4fd8ff')); dot(0, g.ky, 17, '#ffd23f');
+    ctx.restore();
   }
   // ---------- visualizer look (drawn by visualizer.js, the same engine the radio player uses) ----------
   const VZP = Z.create();
@@ -797,7 +832,7 @@
       if (!audio.paused) audio.pause();
       H.play = null; hkRenderList();
     }
-    drawFrame(cx, S.fmt, t, PREVIEW_SCALE, true, S.lyricsOn, bgT, bgTotal);
+    drawFrame(cx, S.fmt, t, PREVIEW_SCALE, true, S.lyricsOn, bgT, bgTotal); if (!playing || S.drag) drawBox(cx);
     if (S.total) {
       const fl = finalLen();
       const vtc = clamp(vt, 0, fl);
@@ -1249,7 +1284,11 @@
           ${slider('size')}${slider('stressSize')}
           <span class="mv-lab">Place</span>
           <div class="mv-zones">${[[15, 18, '&#8598;'], [50, 18, '&#8593;'], [85, 18, '&#8599;'], [15, 50, '&#8592;'], [50, 50, '&#8226;'], [85, 50, '&#8594;'], [15, 82, '&#8601;'], [50, 82, '&#8595;'], [85, 82, '&#8600;']].map((z) => '<button data-zone="' + z[0] + ',' + z[1] + '">' + z[2] + '</button>').join('')}</div>
-          ${slider('posX')}${slider('posY')}
+          ${slider('posX')}${slider('posY')}${slider('tilt')}
+          <span class="mv-lab">Lyrics on a sign, a screen or a page</span>
+          ${seg('box', [['false', 'Off'], ['true', 'Keep them in a box']])}
+          <div id="mvBoxOn">${slider('boxW')}${slider('boxH')}${slider('boxMax')}
+          <div class="mv-dim">On the preview: drag the box to move it, a blue corner or an edge to size it, and the yellow knob to slant it. Long lines wrap and shrink to fit. The slow zoom stays off so the picture holds still behind the words. The blue box never shows in the video.</div></div>
           <span class="mv-lab">Layout</span>
           ${seg('ori', [['h', 'Horizontal'], ['v', 'Vertical']])}
           ${slider('vRows')}
@@ -1307,7 +1346,8 @@
   function getVal(k) {
     const c = S.cfg, key = tgtKey();
     if (S.move === 'line' && key) {
-      if (k === 'size' && c.lineSize[key] != null) return c.lineSize[key];
+      if (k === 'size') return c.lineSize[key] != null ? c.lineSize[key] : c.box ? c.boxMax : c.size;
+      if (k === 'tilt' && c.linePos[key] && c.linePos[key].r != null) return c.linePos[key].r;
       if ((k === 'posX' || k === 'posY') && c.linePos[key]) return k === 'posX' ? c.linePos[key].x : c.linePos[key].y;
       if (LINE_STYLE_KEYS.indexOf(k) >= 0 && c.lineStyle[key] && c.lineStyle[key][k] != null) return c.lineStyle[key][k];
     }
@@ -1315,10 +1355,10 @@
   }
   function setVal(k, v) {
     const c = S.cfg, key = tgtKey();
-    if (S.move === 'line' && key && (k === 'size' || k === 'posX' || k === 'posY')) {
+    if (S.move === 'line' && key && (k === 'size' || k === 'posX' || k === 'posY' || k === 'tilt')) {
       const fresh = c.lineSize[key] == null && !c.linePos[key] && !c.lineStyle[key];
       if (k === 'size') c.lineSize[key] = v;
-      else { const p = c.linePos[key] || { x: c.posX, y: c.posY }; p[k === 'posX' ? 'x' : 'y'] = v; c.linePos[key] = p; }
+      else { const p = c.linePos[key] || { x: c.posX, y: c.posY }; p[k === 'posX' ? 'x' : k === 'posY' ? 'y' : 'r'] = v; c.linePos[key] = p; }
       if (fresh) renderLines();
     } else if (S.move === 'line' && key && LINE_STYLE_KEYS.indexOf(k) >= 0) {
       const fresh = c.lineSize[key] == null && !c.linePos[key] && !c.lineStyle[key];
@@ -1329,7 +1369,7 @@
   }
   function setPos(x, y, key) {
     const c = S.cfg;
-    if (S.move === 'line' && key) { const fresh = c.lineSize[key] == null && !c.linePos[key]; c.linePos[key] = { x: x, y: y }; if (fresh) renderLines(); }
+    if (S.move === 'line' && key) { const fresh = c.lineSize[key] == null && !c.linePos[key]; c.linePos[key] = Object.assign({}, c.linePos[key], { x: x, y: y }); if (fresh) renderLines(); }
     else { c.posX = x; c.posY = y; }
     S.dirty = true; syncControls();
   }
@@ -1348,6 +1388,7 @@
     else if (g === 'lyricsOn') S.lyricsOn = v === 'true';
     else if (g === 'upper') { setVal('upper', v === 'true'); renderDrawer(); }
     else if (g === 'bold') { setVal('bold', v === 'true'); ensureCurrentFont(); renderDrawer(); }
+    else if (g === 'box') { const c = S.cfg; c.box = v === 'true'; if (c.box && !c.boxed) { c.boxed = 1; c.posX = c.posY = 50; } S.dirty = true; }
     else if (g === 'viz' || g === 'vzProg' || g === 'vzCaps' || g === 'vzPartFront') { S.cfg[g] = v === 'true'; S.dirty = true; }
     else { S.cfg[g] = v; S.dirty = true; }
     syncControls();
@@ -1361,6 +1402,8 @@
     if ($('mvVzBox')) $('mvVzBox').classList.toggle('hidden', !S.cfg.viz);
     document.querySelectorAll('#view-mkvideo [data-sel]').forEach((e) => { const v = S.cfg[e.dataset.sel]; e.value = v === 'line' ? 'scope' : v; }); vzPalFill();
     if (S.cfg.viz) { if (S.cfg.vzTitleFont) ensureFont(S.cfg.vzTitleFont, 400); ensureFont(S.cfg.font, 400); ensureFont(S.cfg.font, 700); }
+    const own = S.move === 'line'; $('mvBoxOn').style.display = S.cfg.box ? '' : 'none';
+    document.querySelector('#view-mkvideo [data-k="size"]').parentElement.style.display = S.cfg.box && !own ? 'none' : '';
     const fl = $('mvFinalLen');
     if (fl) fl.textContent = S.total ? ('Final video length: ' + fmtS(finalLen()) + ' \u2014 song itself is ' + fmtS(S.total)) : '';
     storyNote();
@@ -1368,11 +1411,13 @@
     document.querySelector('#view-mkvideo [data-show="size"]').previousElementSibling.textContent = (S.move === 'line' ? (k ? 'Caption size (this line)' : 'Caption size (pick a line)') : 'Caption size (all lines)');
   }
   // where the lyrics sit and how big they are belongs to each shape; fonts, colors and everything else are shared
-  const LAY = ['size', 'posX', 'posY', 'linePos', 'lineSize', 'ori', 'vRows', 'align'];
+  const LAY = ['size', 'posX', 'posY', 'linePos', 'lineSize', 'ori', 'vRows', 'align', 'tilt', 'box', 'boxW', 'boxH', 'boxMax', 'boxed'];
+  const LAYD = { tilt: 0, box: false, boxW: 60, boxH: 30, boxMax: 14, boxed: undefined }; // a layout saved before these existed must not pick them up from the other shape
+  const layOf = (f) => (f !== S.fmt && S.lay[f]) || S.cfg;
   const layGet = () => { const o = {}; LAY.forEach((k) => { o[k] = S.cfg[k]; }); return o; };
-  function layDraw(fmt, fn) { const L = fmt !== S.fmt && S.lay[fmt]; if (!L) return fn(); const keep = layGet(); Object.assign(S.cfg, L); try { fn(); } finally { Object.assign(S.cfg, keep); } }
+  function layDraw(fmt, fn) { const L = fmt !== S.fmt && S.lay[fmt]; if (!L) return fn(); const keep = layGet(); Object.assign(S.cfg, LAYD, L); try { fn(); } finally { Object.assign(S.cfg, keep); } }
   function setFmt(f) {
-    if (S.fmt !== f && S.song && !S.looksMode) { S.lay[S.fmt] = clone(layGet()); if (S.lay[f]) Object.assign(S.cfg, clone(S.lay[f])); S.fmt = f; if (built) { renderLines(); syncControls(); } }
+    if (S.fmt !== f && S.song && !S.looksMode) { S.lay[S.fmt] = clone(layGet()); if (S.lay[f]) Object.assign(S.cfg, LAYD, clone(S.lay[f])); S.fmt = f; if (built) { renderLines(); syncControls(); } }
     S.fmt = f;
     const [W, H] = SIZES[f]; cv.width = W * PREVIEW_SCALE; cv.height = H * PREVIEW_SCALE;
     cv.classList.toggle('v', f === '9'); document.querySelector('#view-mkvideo .mv-left').classList.toggle('tall', f === '9');
@@ -1788,7 +1833,7 @@
       if (!S.looksMode) { S.cfg = Object.assign(clone(DEF), clone(look), p.cfg || {}); if (own && S.cfg.viz) Object.assign(S.cfg, clone(own)); }
       ['16', '9'].forEach((k) => { S.bg[k] = ((p.bg && p.bg[k]) || []).map(itemFrom); S.end[k] = p.end && p.end[k] ? itemFrom(p.end[k]) : null; S.logo[k] = p.logo && p.logo[k] ? itemFrom(p.logo[k]) : null; S.cover[k] = p.cover && p.cover[k] ? itemFrom(p.cover[k]) : null; });
       S.sq = p.sq ? itemFrom(p.sq) : null;
-      if (!S.looksMode && p.lay) { S.lay = p.lay; if (p.fmt && p.fmt !== S.fmt) { S.lay[p.fmt] = clone(layGet()); if (S.lay[S.fmt]) Object.assign(S.cfg, clone(S.lay[S.fmt])); } }
+      if (!S.looksMode && p.lay) { S.lay = p.lay; if (p.fmt && p.fmt !== S.fmt) { S.lay[p.fmt] = clone(layGet()); if (S.lay[S.fmt]) Object.assign(S.cfg, LAYD, clone(S.lay[S.fmt])); } }
       S.hooks = (Array.isArray(p.hooks) ? p.hooks : []).filter((h) => h && HK[h.type]).map((h) => Object.assign({ id: ++_uid, on: true }, h));
       bits.push([true, 'saved video setup loaded']);
     } catch (e) { bits.push([true, 'new video setup']); if (!S.looksMode) S.cfg.cv = true; }
@@ -2641,17 +2686,28 @@
     seek.onchange = () => { S.seeking = false; };
     // canvas: drag the lyric block, click a word to stress it
     const toFull = (e) => { const r = cv.getBoundingClientRect(), [W, H] = SIZES[S.fmt]; return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
-    const inBlock = (p) => { const b = S.block, pad = 24; return b && p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad; };
+    const flat = (p) => unTurn(boxGeo(), p); // the word boxes are kept unslanted, so slide the pointer back to match
+    const inBlock = (p) => { p = flat(p); const b = S.block, pad = 24; return b && p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad; };
     cv.addEventListener('pointerdown', (e) => {
-      const p = toFull(e); if (!inBlock(p) || S.rec) return;
+      const p = toFull(e), g = boxNow(), how = S.rec ? null : boxGrab(g, p);
+      if (how && how !== 'move') { S.drag = { how: how, g: g }; if (!audio.paused) audio.pause(); cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+      if (S.rec || (!inBlock(p) && !how)) return;
+      if (how && !S.block) { const c = S.cfg; S.drag = { sx: p.x, sy: p.y, ox: g.x / SIZES[S.fmt][0] * 100, oy: g.y / SIZES[S.fmt][1] * 100, key: g.key, moved: false }; cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
       const b = S.block, L = S.lines[b.idx], c = S.cfg;
       const cur = (S.move === 'line' && c.linePos[L.key]) || { x: c.posX, y: c.posY };
-      S.drag = { sx: p.x, sy: p.y, ox: cur.x, oy: cur.y, key: L.key, idx: b.idx, hit: S.hits.find((h) => p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h), moved: false };
+      S.drag = { sx: p.x, sy: p.y, ox: cur.x, oy: cur.y, key: L.key, idx: b.idx, hit: ((q) => S.hits.find((h) => q.x >= h.x && q.x <= h.x + h.w && q.y >= h.y && q.y <= h.y + h.h))(flat(p)), moved: false };
       S.pick = b.idx; cv.setPointerCapture(e.pointerId); e.preventDefault();
     });
     cv.addEventListener('pointermove', (e) => {
       const d = S.drag, p = toFull(e);
-      if (!d) { cv.style.cursor = inBlock(p) ? 'grab' : 'default'; return; }
+      if (!d) { const how = boxGrab(boxNow(), p); cv.style.cursor = how === 'turn' ? 'alias' : how === 'w' ? 'ew-resize' : how === 'h' ? 'ns-resize' : how === 'both' ? 'nwse-resize' : how || inBlock(p) ? 'grab' : 'default'; return; }
+      if (d.how) { // sizes grow from the middle, so the box stays where you put it
+        const g = d.g, c = S.cfg, [W, H] = SIZES[S.fmt], q = unTurn(g, p), half = (v) => Math.round(v * 2) / 2;
+        if (d.how === 'turn') { let a = Math.atan2(p.y - g.y, p.x - g.x) * 180 / Math.PI + (g.ky < 0 ? 90 : -90); a = ((a + 540) % 360) - 180; setVal('tilt', half(clamp(a, -45, 45))); }
+        if (d.how === 'w' || d.how === 'both') c.boxW = clamp(half(Math.abs(q.x - g.x) * 200 / W), 8, 100);
+        if (d.how === 'h' || d.how === 'both') c.boxH = clamp(half(Math.abs(q.y - g.y) * 200 / H), 4, 100);
+        S.dirty = true; syncControls(); return;
+      }
       const [W, H] = SIZES[S.fmt], dx = p.x - d.sx, dy = p.y - d.sy;
       if (!d.moved && Math.hypot(dx, dy) < 8) return;
       d.moved = true; cv.style.cursor = 'grabbing';
@@ -2862,5 +2918,5 @@
     document.querySelector('#view-mkvideo .mv-left').scrollIntoView(); window.scrollBy(0, -(parseFloat(getComputedStyle($('view-mkvideo')).getPropertyValue('--mvTop')) || 0));
     const pn = document.querySelector('#mvLines .mv-wp'); if (pn) $('mvLines').scrollTop = pn.previousElementSibling.offsetTop - 4;
   }
-  window.MV = { openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4 };
+  window.MV = { openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4, _box: boxNow };
 })();
