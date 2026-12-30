@@ -64,6 +64,19 @@
     return { I: I ? +I[1] : null, TP: P ? +P[1] : null };
   }
 
+  // for Pick a Take: several versions in, phone-sized MP3s out, all at the same loudness. Turned down to match, never squashed.
+  async function matched(items, say) {
+    if (S.running) throw new Error('the mastering tool is busy. Try again when it\u2019s done');
+    build(); S.running = true; const out = [], meas = [];
+    try {
+      say('Loading the audio engine\u2026'); await loadFF();
+      for (let i = 0; i < items.length; i++) { say('Checking the loudness, ' + (i + 1) + ' of ' + items.length + '\u2026'); const n = 'pick' + i + (/\.\w+$/.exec(items[i].name) || ['.mp3'])[0].toLowerCase(); items[i].n = n; await ff.writeFile(n, items[i].data); const m = await verify(n); if (m.I == null) throw new Error('couldn\u2019t read ' + items[i].name); meas.push(m); }
+      const T = Math.max(-18, Math.min.apply(null, [-14].concat(meas.map((m) => m.I))));
+      for (let i = 0; i < items.length; i++) { say('Matching version ' + (i + 1) + ' of ' + items.length + '\u2026'); const m = meas[i], gain = Math.min(T - m.I, m.TP == null ? 0 : -1 - m.TP); await run(['-hide_banner', '-nostats', '-i', items[i].n, '-vn', '-map_metadata', '-1', '-af', 'volume=' + gain.toFixed(2) + 'dB', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '192k', 'pick-out.mp3']); out.push(await ff.readFile('pick-out.mp3')); await ff.deleteFile(items[i].n); }
+      return out;
+    } finally { S.running = false; resetFF(); }
+  }
+
   // ---------- profiles ----------
   function target(slug) {
     if (slug === 'smart') return { name: 'Auto', I: AUTO.base, TP: AUTO.ceil, LRA: 11 };
@@ -434,5 +447,5 @@
     window.addEventListener('beforeunload', (e) => { if (S.running) { e.preventDefault(); e.returnValue = ''; } });
   }
 
-  window.MS = { onShow: build, _state: S, _plan: plan };
+  window.MS = { onShow: build, matched: matched, _state: S, _plan: plan };
 })();

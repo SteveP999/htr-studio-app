@@ -837,6 +837,7 @@
     </section>
 
     <!-- ============ SONG POLLS ============ -->
+    <section id="view-picks" class="hidden"></section>
     <section id="view-polls" class="hidden">
       <div class="card editor" style="max-width:720px">
         <h3>Song Polls — Your Vote Shapes the Music</h3>
@@ -1472,11 +1473,11 @@ window.uiConfirm = function (message) {
   const NAV_GROUPS = {
     artists:    [['artists', 'Roster'], ['extras', 'Song Extras'], ['newartist', 'New Artist'], ['editartist', 'Edit Artist']],
     publishing: [['bmicat', 'Song Catalog'], ['master', 'Mastering']],
-    videos:     [['lyrics', 'Lyric Timestamps'], ['mkvideo', 'Make Video'], ['looks', 'Visualizer Looks'], ['polls', 'Song Polls']],  // 'video' (Music Video bible) parked Sep 2026
+    videos:     [['lyrics', 'Lyric Timestamps'], ['mkvideo', 'Make Video'], ['looks', 'Visualizer Looks'], ['polls', 'Song Polls'], ['picks', 'Pick a Take']],  // 'video' (Music Video bible) parked Sep 2026
     radio:      [['radio', 'Stations'], ['top20', 'Top 20']],
     admin:      [['dashboard', 'Dashboard & Runs'], ['tools', 'Local Tools']],
   };
-  const ALL_VIEWS = ['dashboard', 'artists', 'newartist', 'addsong', 'extras', 'editartist', 'radio', 'top20', 'lyrics', 'mkvideo', 'video', 'polls', 'bmicat', 'master', 'tools'];
+  const ALL_VIEWS = ['dashboard', 'artists', 'newartist', 'addsong', 'extras', 'editartist', 'radio', 'top20', 'lyrics', 'mkvideo', 'video', 'polls', 'picks', 'bmicat', 'master', 'tools'];
   let curGroup = 'artists';
 
   function groupOf(view) {
@@ -1512,6 +1513,7 @@ window.uiConfirm = function (message) {
     if (name === 'video' && !vidLoaded) window.loadVideo();
     if ((name === 'mkvideo' || name === 'looks') && window.MV) window.MV.onShow(name === 'looks');
     if (name === 'master' && window.MS) window.MS.onShow();
+    if (name === 'picks' && window.PK) window.PK.onShow();
     if (name === 'polls' && !pollsLoaded) window.loadPolls();
     if (name === 'bmicat' && !bmiLoaded) window.loadBmi();
     if (name === 'editartist') window.eaInit();
@@ -6457,7 +6459,8 @@ window.uiConfirm = function (message) {
 <script src="make-video.js?v=20261227-safe"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
-<script src="mastering.js?v=20260927-auto"></script>
+<script src="mastering.js?v=20261230-pick"></script>
+<script src="pick-a-take.js?v=20261230"></script>
 
 <!-- Firebase (Song Polls) — separate ES module; bridges to window.HTRPoll -->
 <script type="module">
