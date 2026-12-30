@@ -1445,7 +1445,7 @@
         + (own ? '<span class="mv-tag" title="This line has its own size/position">own look</span><button class="mv-ib" data-reset="' + i + '" title="Reset this line to the all-lines look">&#8634;</button>' : '')
         + (e.marker ? '' : '<button class="mv-ib" data-evclr="' + e.id + '" title="Clear the screen after this line (adds a [gap]; if the song is playing inside this line, it lands at the playhead)">&#8676;&#8677;</button>'
           + '<button class="mv-ib' + (S.wOpen === e.id ? ' on' : '') + '" data-evw="' + e.id + '" title="Move single words: drag them, tap them in, or take out a pause">words</button>'
-          + '<button class="mv-ib" data-evsplit="' + e.id + '" title="Split into two lines. Click in the words where you want the cut first (or press Shift+Enter there); otherwise it cuts at the comma">&#9986;</button>'
+          + '<button class="mv-ib" data-evsplit="' + e.id + '" title="Split into two lines. Click in the words where you want the cut first (or press Shift+Enter there); otherwise it cuts at the comma. The comma goes away and the new line gets a capital">&#9986;</button>'
           + '<button class="mv-ib" data-evmerge="' + e.id + '" title="Merge the next line into this one (it becomes a second row of this caption)">&#8681;</button>')
         + '<button class="mv-ib" data-evdel="' + e.id + '" title="Delete this line">&#10005;</button></div>' + (L && S.wOpen === e.id && L.words.some((w) => !w.br) ? wordsPanel(L) : '');
     }).join('');
@@ -1510,7 +1510,9 @@
     const i = cutAt(text, caret); if (i < 0) return null;
     const a = text.slice(0, i).replace(/[\s/]+$/, ''), b = text.slice(i).replace(/^[\s/]+/, ''), real = (x) => x.split(/\s+/).filter((w) => w && w !== '/' && w !== '|'); if (!a || !b) return null;
     const wt = wordTimes(real(a).concat(real(b)), t, flat); let at = wt ? wt[real(a).length].t : t + Math.min(end - t, 8) * (a.length / text.length);
-    at = Math.round(clamp(at, t + 0.1, Math.max(t + 0.1, end - 0.1)) * 10) / 10; return [a, b, at];
+    at = Math.round(clamp(at, t + 0.1, Math.max(t + 0.1, end - 0.1)) * 10) / 10;
+    const tidy = (x) => x.replace(/[,\s]+(["'\u201d\u2019)]*)$/, '$1'), cap = (x) => x.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (m, p, c) => p + c.toUpperCase()); // Steve's house style: no comma left hanging, and a new line starts with a capital
+    return [tidy(a), cap(tidy(b)), at];
   }
   let caretAt = { id: 0, pos: 0 };
   function evSplit(id) {
