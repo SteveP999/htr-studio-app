@@ -1062,6 +1062,7 @@
   .mv-spic .mv-ib{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.65);border-radius:6px;font-size:11px;padding:2px 6px}
   .mv-ib[data-evw]{font-size:12px;font-weight:600;color:var(--warn);background:#2a2115;border:1px solid #6b5327;border-radius:6px;padding:3px 7px} .mv-ib[data-evw].on,.mv-ib[data-evw]:hover{color:#1a1200;background:var(--warn);border-color:var(--warn)}
   .mv-wp{padding:8px 12px 10px;background:#0b0907;border-bottom:1px solid var(--line)} .mv-wbar{position:relative;height:58px;background:var(--panel2);border-radius:8px;overflow:hidden;user-select:none}
+  .so-r{display:flex;align-items:center;gap:10px;padding:9px 8px;border-bottom:1px solid var(--line)} .so-r input{width:20px;height:20px;flex:none} .so-n{width:150px;flex:none;font-weight:600} .so-l{width:54px;flex:none;color:var(--warn);font-weight:600} .so-t{flex:1;min-width:0;font-size:13px;color:var(--muted)} .so-t b{color:var(--cream);font-weight:500} .so-t .bad{color:var(--warn);display:block} .so-r.done .so-n{color:var(--ok)} .so-r .btn{flex:none}
   .mv-pcs{padding:8px 12px 10px;background:#0b0907;border-bottom:1px solid var(--line)} .mv-pw{display:flex;flex-wrap:wrap;align-items:center;row-gap:6px;font-size:15px} .mv-pg{width:18px;height:28px;margin:0 2px;padding:0;border:0;background:none;color:#fff;cursor:pointer;border-radius:5px;position:relative;font-size:13px} .mv-pg:not(.on)::after{content:'';position:absolute;left:8px;top:5px;bottom:5px;border-left:2px dotted #6d6556} .mv-pg:hover{background:var(--panel2)} .mv-ib[data-evp].on{color:#4fd8ff} .mv-pg.on{background:var(--red);width:26px;margin:0 6px}
   .mv-wd{position:absolute;top:4px;height:23px;line-height:21px;padding:0 7px;border-left:3px solid var(--warn);background:#3a2d1c;border-radius:0 6px 6px 0;font-size:13px;white-space:nowrap;cursor:ew-resize;touch-action:none} .mv-wd.lo{top:31px} .mv-wd.ok{border-color:var(--ok);background:#1f3320} .mv-wd.drag{z-index:3;background:var(--red)}
   .mv-wph{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
@@ -1152,7 +1153,7 @@
         <div class="mv-row mv-lkonly"><button class="btn btn-ghost mv-sm" data-lkfmt="16">TV / computer</button><button class="btn btn-ghost mv-sm" data-lkfmt="9">Phone</button></div>
         <div class="mv-grip mv-vid" id="mvGrip" title="Drag to make the picture bigger or smaller"></div>
         <div class="mv-work">
-        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button><span style="flex:1"></span><span class="mv-dim" id="mvSaveMsg" style="align-self:center"></span><button class="btn mv-sm mv-savebtn" id="mvSave" title="Saves the project for this song: pictures, fonts, colors, timing and hooks, so you can come back and change it. It doesn\u2019t make the video file; Make Video does that.">Save my work</button></div>
+        <div class="mv-tabs mv-vid"><button class="on" data-mvtab="lines">Lyric lines</button><button data-mvtab="hooks">&#9986; Hooks <span id="hkCount"></span></button><button data-mvtab="social">&#9745; Social set <span id="soCount"></span></button><span style="flex:1"></span><span class="mv-dim" id="mvSaveMsg" style="align-self:center"></span><button class="btn mv-sm mv-savebtn" id="mvSave" title="Saves the project for this song: pictures, fonts, colors, timing and hooks, so you can come back and change it. It doesn\u2019t make the video file; Make Video does that.">Save my work</button></div>
         <div id="mvLinesPane" class="mv-vid">
         <div class="mv-tsbar hidden" id="mvTsBar">
           <button class="btn btn-blue mv-sm" id="mvTimeIt" title="Listens to the vocal and times every word">&#10024; Time it for me</button>
@@ -1165,6 +1166,12 @@
         <div class="mv-dim" id="mvTimeMsg" style="margin:6px 2px 0;color:var(--warn)"></div>
         <details class="mv-dim mv-tip"><summary>How this works</summary>Fix a line right here: edit the time or the words and press Enter. To re-time by ear, click the line, play, and press <b>Enter</b> the moment it’s sung (&#9201; does the same). Changes show in the preview immediately; <b>Save lyric changes</b> writes them to the song’s timestamps. <b>pieces</b> puts parts of one lyric in different spots. Drag the lyrics on the picture to move them, click a word there to stress it, Space plays and pauses.</details>
         <div id="mvLines" class="mv-lines"></div>
+        </div>
+        <div id="mvSocialPane" class="hidden">
+          <div class="mv-dim" style="margin:8px 2px">Everything one song needs for social. Checked means it&rsquo;s made. The 2:19 and 0:59 spots are picked for you; <b>move</b> shows them on the hook meter.</div>
+          <div class="hk-foot" style="margin:0 0 8px"><button class="btn btn-red mv-sm" id="soGo">Make what&rsquo;s missing</button><span class="mv-dim" id="soNote" style="flex:1"></span></div>
+          <div id="soList"></div>
+          <div class="mv-dim" id="soMsg" style="margin-top:6px"></div>
         </div>
         <div id="mvHooksPane" class="hidden">
           <div class="hk-bar">
@@ -1799,7 +1806,7 @@
   const dirLabel = () => { $('mvFolderName').innerHTML = S.dir ? '&#128193; <b>' + esc(S.dir.name) + '</b> &mdash; finished videos save here.' : S.dirWas ? 'Last time: <b>' + esc(S.dirWas.name) + '</b>. Click to use it again.' : 'Pick the song\u2019s folder and finished videos save right into it.'; $('mvFolderBtn').innerHTML = !S.dir && S.dirWas ? '&#128193; Use \u201c' + esc(S.dirWas.name) + '\u201d' : S.dir ? '&#128193; Change folder' : '&#128193; Pick song folder'; };
   async function useDir(h) {
     const files = []; for await (const [name, fh] of h.entries()) if (fh.kind === 'file' && MEDIA.test(name) && !OUTPUT.test(name)) files.push({ name: name, get: () => fh.getFile() });
-    S.dir = h; S.dirWas = null; S.dirFiles = files; dirLabel(); if (S.song) dirDb((d) => d.put(h, S.song.id));
+    S.dir = h; S.dirWas = null; S.dirFiles = files; dirLabel(); if (S.song) dirDb((d) => d.put(h, S.song.id)); soScan();
   }
   async function dirFor(song) { // on picking a song: never carry the last song's folder over
     S.dir = null; S.dirFiles = []; S.dirWas = null; const h = await dirDb((d) => d.get(song.id)); if (S.song !== song) return;
@@ -1912,7 +1919,7 @@
     if (other) await dirFor(song); if (S.dirFiles.length) await afterFolder();
     renderLines(); renderBg(); renderEnd(); renderLogo(); syncControls();
     ensureCurrentFont(); lookNow();
-    hkRenderList(); if (H.mode === 'hooks') { hkDraw(); hkAnalyze(); }
+    soLoad(); hkRenderList(); if (H.mode === 'hooks') { hkDraw(); hkAnalyze(); } else if (H.mode === 'social') hkAnalyze();
   }
   // The setup goes first, then any new pictures, then the setup again with the pictures attached. Everything is taken from the
   // song that was open when Save was hit, so an interruption or switching songs can't lose the work.
@@ -2104,7 +2111,7 @@
       return r;
     });
     S.rec = { list: list, viz: !!S.cfg.viz, lyrics: S.lyricsOn, ext: ext, mime: mime, limit: limit || 0, hidden: false, t0: null,
-      from: from, names: O.names || null, sub: O.sub || '', label: O.label || '', fade: !!O.fade };
+      from: from, names: O.names || null, key: O.key || '', sub: O.sub || '', label: O.label || '', fade: !!O.fade };
     S.rec.hold = isFullRender ? holdLen() : 0; S.preOff = null;
     S.rec.intro = introH;
     S.rec.full = isFullRender;
@@ -2132,20 +2139,20 @@
     if (S.rec || S.auto) return; if (!S.song) return toast('Pick a song first', true);
     if (window.showDirectoryPicker && !(await folderReady())) return toast('Pick the song folder first. Browsers block a pile of automatic downloads, so these need a folder to land in', true);
     const was = { viz: S.cfg.viz, out: S.out }, cfg = S.cfg, song = S.song, done = [], missed = []; S.auto = { n: 0, of: jobs.length };
-    ['mvVizBoth', 'mvAllFour'].forEach((id) => { $(id).disabled = true; });
+    ['mvVizBoth', 'mvAllFour', 'soGo'].forEach((id) => { $(id).disabled = true; });
     let stopped = false;
     try {
       for (const j of jobs) {
-        S.auto.n++; S.auto.what = (j.viz ? 'visualizer ' : 'lyric video ') + (j.fmt === '16' ? '16x9' : '9x16'); S.cfg.viz = j.viz; S.out = j.fmt; syncControls();
-        let res; for (let go = 1; go < 3; go++) { S.auto.again = go > 1; res = await makeVideo(0, { label: S.auto.n + ' of ' + jobs.length + ': ' + S.auto.what + (go > 1 ? ' (second try)' : '') }); if (!res || !res.fail || go > 1) break; await wait(4000); }
+        S.auto.n++; const hc = j.cut && S.hooks.find((h) => h.type === j.cut); S.auto.what = (j.viz ? 'visualizer ' : 'lyric video ') + (j.fmt === '16' ? '16x9' : '9x16') + (hc ? ' ' + HK[j.cut].name : ''); S.cfg.viz = j.viz; S.out = j.fmt; syncControls();
+        let res; for (let go = 1; go < 3; go++) { S.auto.again = go > 1; { const lb = S.auto.n + ' of ' + jobs.length + ': ' + S.auto.what + (go > 1 ? ' (second try)' : ''); res = await makeVideo(hc ? hc.len : 0, hc ? { label: lb, from: hc.start, fmts: [j.fmt], names: { [j.fmt]: song.id + (j.viz ? '-visualizer-' : '-lyric-') + HK[j.cut].cut + '-' + (j.fmt === '16' ? '16x9' : '9x16') }, sub: 'Social', fade: true, key: j.key, quiet: true } : { label: lb }); } if (!res || !res.fail || go > 1) break; await wait(4000); }
         if (!res || res.cancel) { stopped = true; break; }
         if (res.fail) { missed.push(S.auto.what); done.push('<span class="mv-warn">&#9888; ' + S.auto.what + ' didn\u2019t finish: ' + esc(res.fail) + '</span>'); continue; }
         if (res.short) missed.push(S.auto.what); done.push.apply(done, res.msgs); await wait(700);
       }
     } catch (e) { stopped = true; toast('Stopped: ' + e.message, true); }
-    S.auto = null; if (S.cfg === cfg) { cfg.viz = was.viz; } S.out = was.out; ['mvVizBoth', 'mvAllFour'].forEach((id) => { $(id).disabled = false; }); syncControls();
+    S.auto = null; if (S.cfg === cfg) { cfg.viz = was.viz; } S.out = was.out; ['mvVizBoth', 'mvAllFour', 'soGo'].forEach((id) => { $(id).disabled = false; }); syncControls();
     if (done.length) $('mvRenderMsg').innerHTML = done.join('<br>'); if (missed.length) toast('Done, except ' + missed.join(' and ') + '. Try those again', true); else if (!stopped) toast('All ' + jobs.length + ' videos are done');
-    if (done.length && S.song === song) saveSetup();
+    if (done.length && S.song === song) saveSetup(); soFlush(); soRender();
   }
   async function finishRender() {
     const R = S.rec; if (!R || R.finishing) return; R.finishing = true;
@@ -2172,6 +2179,7 @@
       let name = R.names ? R.names[r.fmt] + '.' + R.ext : S.song.id + (R.viz ? '-visualizer' + (R.lyrics ? '' : '-nolyrics') : R.lyrics ? '-lyric' : '') + '-' + (r.fmt === '16' ? '16x9' : '9x16') + (R.limit ? '-test' : '') + '.' + R.ext;
       if (!R.names && !R.limit) name = await freeName(name); // a finished video never lands on top of an older one
       msgs.push(await saveBlob(blob, name, R.sub) + ' <span class="mv-dim">(' + (blob.size / 1048576).toFixed(R.names ? 1 : 0) + ' MB)</span>' + (short ? ' <span class="mv-warn">&#9888; ' + short + '. Make it again.</span>' : '')); if (short) R.short = short;
+      else { const k = R.key || (R.full && (R.viz || R.lyrics) ? (R.viz ? 'viz' : 'lyric') + '-' + r.fmt + '-full' : ''); if (k) soMark(k, { file: (R.sub ? R.sub + '/' : '') + name, secs: Math.round(blob._secs || R.recorded), mb: Math.round(blob.size / 1048576), start: R.key ? R.from : undefined, len: R.key ? R.limit : undefined }); }
       if (r.web && r.web.chunks.length) {
         let wb = await withDuration(new Blob(r.web.chunks, { type: R.mime.split(';')[0] }), R.recorded);
         wb = await remuxMp4(wb);
@@ -2334,10 +2342,13 @@
   const HK = {
     quick: { name: 'Quick', short: 'Q', len: 15, lo: 10, hi: 20, sMin: 12, sMax: 18, color: '#4cd08a', count: 8, gap: 6, ov: 0.5 },
     standard: { name: 'Standard', short: 'S', len: 30, lo: 22, hi: 40, sMin: 26, sMax: 34, color: '#ff6a4d', count: 4, gap: 10, ov: 0.5 },
-    extended: { name: 'Extended', short: 'E', len: 45, lo: 40, hi: 75, sMin: 45, sMax: 60, color: '#58b7ff', count: 2, gap: 18, ov: 0.4 }
+    extended: { name: 'Extended', short: 'E', len: 45, lo: 40, hi: 75, sMin: 45, sMax: 60, color: '#58b7ff', count: 2, gap: 18, ov: 0.4 },
+    // the two cuts every song gets for the Social set. A hair under the platform limits, because a recording always runs a few tenths long
+    cut59: { name: '0:59 cut', short: '59', len: 58.5, lo: 45, hi: 58.5, sMin: 50, sMax: 58.5, max: 58.5, color: '#e6bd52', cut: '0m59' },
+    cut219: { name: '2:19 cut', short: '2:19', len: 138.5, lo: 100, hi: 138.5, sMin: 115, sMax: 138.5, max: 138.5, color: '#c58bff', cut: '2m19' }
   };
   const HK_MIN = 3, HK_MAX = 120;
-  const HK_ORDER = ['quick', 'standard', 'extended'];
+  const HK_ORDER = ['quick', 'standard', 'extended', 'cut59', 'cut219'], HK_HOOKS = HK_ORDER.slice(0, 3), isCut = (h) => !!HK[h.type].cut, hooksOnly = () => S.hooks.filter((h) => !isCut(h)), hkMax = (h) => HK[h.type].max || HK_MAX;
   const SEC_COL = { chorus: '#9a7424', pre: '#2b6f69', post: '#80582c', verse: '#34507f', bridge: '#62428c', intro: '#3b3b3b', outro: '#3b3b3b', inst: '#4f5c30', other: '#4a4a4a' };
   const H = { mode: 'lines', peaks: null, energy: null, forUrl: '', loading: false, sel: null, drag: null, play: null, queue: null, rects: [], base: null, baseKey: '', G: 74, v0: 0, v1: 0 };
   const hkById = (id) => S.hooks.find((h) => h.id === +id);
@@ -2379,7 +2390,7 @@
       if (!S.total) S.total = buf.duration;
     } catch (e) { toast('Couldn’t read the song for the waveform: ' + e.message, true); }
     if ($('mvRenderMsg')) $('mvRenderMsg').innerHTML = keep;
-    H.loading = false; H.baseKey = ''; hkDraw(); hkRenderList();
+    H.loading = false; H.baseKey = ''; pickCuts(); hkDraw(); hkRenderList();
   }
   const enAt = (t) => (H.energy ? H.energy[clamp(Math.floor(t / 0.25), 0, H.energy.length - 1)] : 0.5);
   function enMean(a, b) { let s = 0, c = 0; for (let t = a; t < b; t += 0.25) { s += enAt(t); c++; } return c ? s / c : 0; }
@@ -2439,11 +2450,11 @@
   async function hkSuggest() {
     if (!S.song) return toast('Pick a song first', true);
     if (!S.lines.length) return toast('This song needs saved timestamps first — that’s how hooks find the chorus', true);
-    if (S.hooks.length && !confirm('Replace your ' + S.hooks.length + ' hook' + (S.hooks.length > 1 ? 's' : '') + ' with fresh suggestions?')) return;
+    if (hooksOnly().length && !confirm('Replace your ' + hooksOnly().length + ' hook' + (hooksOnly().length > 1 ? 's' : '') + ' with fresh suggestions?')) return;
     await hkAnalyze();
     const cm = hkChorusMap(), secs = sectionsOf(), secStarts = secs.map((s) => s.s), first = S.lines[0].start, out = [];
     const hookStarts = secs.filter((s) => secKind(s.name) === 'chorus').map((s) => { const L = S.lines.find((x) => x.start >= s.s - 0.1); return L ? L.start - 0.3 : s.s; });
-    HK_ORDER.forEach((type) => {
+    HK_HOOKS.forEach((type) => {
       const d = HK[type], scored = [], cs = new Set(hkSnaps());
       // also try clips that END cleanly just after a line finishes
       S.lines.forEach((L) => { const s = r10(vocalEnd(L) + 0.3 - d.len); if (s >= 0) cs.add(s); });
@@ -2462,7 +2473,7 @@
       }
       chosen.sort((a, b) => a.s - b.s).forEach((c, i) => out.push({ id: ++_uid, type: type, start: c.s, len: c.len, n: i + 1, on: true }));
     });
-    S.hooks = out; S.dirty = true; H.sel = out.length ? out[0].id : null;
+    S.hooks = S.hooks.filter(isCut).concat(out); S.dirty = true; H.sel = out.length ? out[0].id : null;
     hkRenderList(); hkDraw();
     toast(out.length ? out.length + ' hooks suggested — drag them around, then Make hooks' : 'Couldn’t find good spots — add hooks by hand', !out.length);
   }
@@ -2478,13 +2489,13 @@
   // move (start only), or set exact start and/or end - lengths are free between 3 s and 2 min
   function hkSet(h, start, len) {
     const T = hkTotal();
-    if (len != null) h.len = r10(clamp(len, HK_MIN, Math.min(HK_MAX, T || HK_MAX)));
+    if (len != null) h.len = r10(clamp(len, HK_MIN, Math.min(hkMax(h), T || HK_MAX)));
     if (start != null) h.start = r10(clamp(start, 0, Math.max(0, T - h.len)));
     if (h.start + h.len > T) h.start = Math.max(0, r10(T - h.len));
     S.dirty = true;
   }
-  function hkSetStart(h, t) { const end = h.start + h.len; t = clamp(t, 0, end - HK_MIN); h.len = r10(end - r10(t)); h.start = r10(t); S.dirty = true; }
-  function hkSetEnd(h, t) { const T = hkTotal(); t = clamp(t, h.start + HK_MIN, Math.min(T, h.start + HK_MAX)); h.len = r10(t - h.start); S.dirty = true; }
+  function hkSetStart(h, t) { const end = h.start + h.len; t = clamp(t, Math.max(0, end - hkMax(h)), end - HK_MIN); h.len = r10(end - r10(t)); h.start = r10(t); S.dirty = true; }
+  function hkSetEnd(h, t) { const T = hkTotal(); t = clamp(t, h.start + HK_MIN, Math.min(T, h.start + hkMax(h))); h.len = r10(t - h.start); S.dirty = true; }
   // zoomed view of the song (v0..v1 seconds); 0,0 = the whole song
   function hkView() { const T = hkTotal(); return H.v1 > H.v0 && H.v1 - H.v0 < T ? [H.v0, H.v1] : [0, T]; }
   function hkZoom(a, b) {
@@ -2587,7 +2598,7 @@
       x.fillStyle = d.color; x.fillRect(x0, y0, Math.max(3, x1 - x0), g.RH - 3);
       if (on) { x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(x0 + 1, y0 + 1, Math.max(3, x1 - x0) - 2, g.RH - 5); }
       if (x1 - x0 > 16) { x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(x0 + 2, y0 + 2, 2, g.RH - 7); x.fillRect(x1 - 4, y0 + 2, 2, g.RH - 7); }
-      x.fillStyle = '#111'; const lab = (x1 - x0 > 70 ? d.name + ' ' : d.short) + h.n + (x1 - x0 > 120 ? ' \u00b7 ' + h.len.toFixed(1) + 's' : '') + (hkDone(h) ? ' \u2713' : '');
+      x.fillStyle = '#111'; const lab = (x1 - x0 > 70 ? d.name + ' ' : d.short) + (d.cut ? '' : h.n) + (x1 - x0 > 120 ? ' \u00b7 ' + h.len.toFixed(1) + 's' : '') + (hkDone(h) ? ' \u2713' : '');
       x.save(); x.beginPath(); x.rect(x0, y0, x1 - x0, g.RH); x.clip(); x.fillText(lab, x0 + 7, y0 + (g.RH - 3) / 2 + 1); x.restore();
       x.globalAlpha = 1;
       H.rects.push({ id: h.id, x0: x0, x1: Math.max(x0 + 3, x1), y0: y0, y1: y0 + g.RH - 3 });
@@ -2650,7 +2661,7 @@
   function hkRowHtml(h) {
     const d = HK[h.type], out = h.len < d.lo || h.len > d.hi, playing = (tail) => H.play && H.play.id === h.id && !!H.play.tail === tail && !audio.paused;
     return '<div class="hk-row' + (h.id === H.sel ? ' on' : '') + (h.on === false ? ' off' : '') + '" data-hk="' + h.id + '">'
-      + '<span class="hk-dot" style="background:' + d.color + '"></span><b class="hk-name">' + d.name + ' ' + h.n + '</b>'
+      + '<span class="hk-dot" style="background:' + d.color + '"></span><b class="hk-name">' + d.name + (d.cut ? '' : ' ' + h.n) + '</b>'
       + '<span class="hk-lab">start</span><input class="hk-t" data-hkt="' + h.id + '" value="' + fmtT(h.start) + '" title="Start (M:SS.s) \u2014 type and press Enter">'
       + '<button class="mv-ib" data-hkn="' + h.id + ',s,-0.1" title="Start 0.1s earlier">&minus;</button><button class="mv-ib" data-hkn="' + h.id + ',s,0.1" title="Start 0.1s later">+</button>'
       + '<span class="hk-lab">end</span><input class="hk-t" data-hke="' + h.id + '" value="' + fmtT(h.start + h.len) + '" title="End (M:SS.s) \u2014 type and press Enter">'
@@ -2659,15 +2670,15 @@
       + '<button class="mv-ib hk-play" data-hkplay="' + h.id + '" title="Play this hook from the start">' + (playing(false) ? '&#10074;&#10074;' : '&#9654;') + '</button>'
       + '<button class="mv-ib hk-play" data-hkplay="' + h.id + ',end" title="Play just the last 4 seconds (check the ending)">' + (playing(true) ? '&#10074;&#10074;' : '&#9654;|') + '</button>'
       + '<button class="mv-ib" data-hkzoom="' + h.id + '" title="Zoom the timeline to this hook">&#128269;</button>'
-      + '<label class="hk-on" title="Include when you hit Make hooks"><input type="checkbox" data-hkon="' + h.id + '"' + (h.on === false ? '' : ' checked') + '> make</label>'
+      + (d.cut ? '<button class="mv-ib" data-hkauto="' + h.id + '" title="Pick the spot for me again">&#8634;</button><span class="mv-dim">for the Social set</span></div>' : '<label class="hk-on" title="Include when you hit Make hooks"><input type="checkbox" data-hkon="' + h.id + '"' + (h.on === false ? '' : ' checked') + '> make</label>'
       + '<span class="hk-made">' + (hkDone(h) ? '&#10003; made' : '') + '</span>'
-      + '<button class="mv-ib" data-hkdel="' + h.id + '" title="Delete this hook">&#10005;</button></div>';
+      + '<button class="mv-ib" data-hkdel="' + h.id + '" title="Delete this hook">&#10005;</button></div>');
   }
   function hkRow(h) { const r = document.querySelector('#hkList [data-hk="' + h.id + '"]'); if (r && document.activeElement && !r.contains(document.activeElement)) r.outerHTML = hkRowHtml(h); }
   function hkRenderList() {
     const box = $('hkList'); if (!box) return;
-    const fm = ['16', '9'].filter((f) => $(f === '16' ? 'hk16' : 'hk9').checked).length, on = S.hooks.filter((h) => h.on !== false).length;
-    $('hkCount').textContent = S.hooks.length ? '(' + S.hooks.length + ')' : '';
+    const fm = ['16', '9'].filter((f) => $(f === '16' ? 'hk16' : 'hk9').checked).length, on = hooksOnly().filter((h) => h.on !== false).length;
+    $('hkCount').textContent = hooksOnly().length ? '(' + hooksOnly().length + ')' : ''; soRender();
     if ($('hkGo') && !H.queue) { $('hkGo').textContent = on ? '🎬 Make ' + on + ' hook' + (on > 1 ? 's' : '') + (fm ? ' (' + on * fm + ' files)' : '') : '🎬 Make hooks'; $('hkGo').disabled = !on || !fm || !!S.rec; }
     if (!S.song) { box.innerHTML = '<div class="mv-dim" style="padding:10px">Pick a song above.</div>'; return; }
     if (!S.hooks.length) { box.innerHTML = '<div class="mv-dim" style="padding:10px">No hooks yet. Hit <b>Suggest hooks</b> for a starting set, or play the song and press <b>+ Quick / + Standard / + Extended</b> where you want one.</div>'; return; }
@@ -2678,13 +2689,13 @@
   function hkMode(m) {
     H.mode = m;
     document.querySelectorAll('#view-mkvideo [data-mvtab]').forEach((b) => b.classList.toggle('on', b.dataset.mvtab === m));
-    $('mvLinesPane').classList.toggle('hidden', m !== 'lines'); $('mvHooksPane').classList.toggle('hidden', m !== 'hooks');
-    document.querySelector('#view-mkvideo .mv-left').classList.toggle('hk', m === 'hooks');
+    $('mvLinesPane').classList.toggle('hidden', m !== 'lines'); $('mvHooksPane').classList.toggle('hidden', m !== 'hooks'); $('mvSocialPane').classList.toggle('hidden', m !== 'social'); if (m === 'social') { soRender(); hkAnalyze(); }
+    document.querySelector('#view-mkvideo .mv-left').classList.toggle('hk', m !== 'lines');
     if (m === 'hooks') { hkRenderList(); H.baseKey = ''; hkDraw(); hkAnalyze(); }
   }
   async function hkMake() {
     if (S.rec || H.queue) return;
-    const list = S.hooks.filter((h) => h.on !== false).sort((a, b) => HK_ORDER.indexOf(a.type) - HK_ORDER.indexOf(b.type) || a.start - b.start);
+    const list = hooksOnly().filter((h) => h.on !== false).sort((a, b) => HK_ORDER.indexOf(a.type) - HK_ORDER.indexOf(b.type) || a.start - b.start);
     const fmts = ['16', '9'].filter((f) => $(f === '16' ? 'hk16' : 'hk9').checked);
     if (!list.length) return toast('Tick at least one hook to make', true);
     if (!fmts.length) return toast('Pick 16:9, 9:16 or both', true);
@@ -2714,6 +2725,59 @@
     $('hkMsg').innerHTML = (stopped ? 'Stopped after ' + made + ' of ' + list.length + ' hooks.' : '&#10003; All ' + made + ' hooks made' + (S.dir ? ' — they’re in <b>' + esc(S.dir.name) + '/Hooks</b>.' : '.')) + (log.length ? '<br>' + log.join('<br>') : '')
       + (made ? '<br><span class="mv-dim">Hit <b>Save hooks</b> so their spots (and the ✓ made marks) are remembered.</span>' : '');
     toast(stopped ? 'Hooks stopped' : 'Hooks done');
+  }
+
+  // ---------- Social set: the same eight videos for every song, and a checklist of which ones exist ----------
+  // What's made is kept for the whole label in data/video-ready.json: { <song id>: { <key>: { file, at, secs, mb, start, len, byHand } } }, so a planner can read it without opening each song.
+  const SOC = [['lyric', '16'], ['lyric', '9'], ['viz', '16'], ['viz', '9']].map(([k, f]) => ({ k: k + '-' + f + '-full', viz: k === 'viz', fmt: f })).concat([['lyric', '16', 'cut219'], ['viz', '16', 'cut219'], ['lyric', '9', 'cut59'], ['viz', '9', 'cut59']].map(([k, f, c]) => ({ k: k + '-' + f + '-' + HK[c].cut, viz: k === 'viz', fmt: f, cut: c })));
+  const READY = 'data/video-ready.json'; let ready = null, pend = {}, flushing = null;
+  const soGot = () => Object.assign({}, S.song && ready && ready[S.song.id], S.song && pend[S.song.id]);
+  const soCovered = (j) => j.cut && hkTotal() && hkTotal() <= HK[j.cut].max; // the whole song already fits: the full one does the job
+  function soState(j) { const G = soGot(), g = G[j.k]; if (!g) return !soCovered(j) ? '' : G[j.k.replace(/[^-]+$/, 'full')] ? 'covered' : 'waits'; const h = j.cut && S.hooks.find((x) => x.type === j.cut); return h && g.len != null && (Math.abs(g.start - h.start) > 0.05 || Math.abs(g.len - h.len) > 0.05) ? 'moved' : 'done'; }
+  const soMissing = () => SOC.filter((j) => ['', 'moved'].includes(soState(j)));
+  function soWhere(j) {
+    const T = hkTotal(), short = T && T <= 180; if (j.cut === 'cut219') return '<b>X</b>'; if (j.cut) return '<b>YouTube Shorts, TikTok, Instagram Reels and Stories, Facebook</b>'; if (j.fmt === '16') return '<b>YouTube, Facebook</b>';
+    return '<b>TikTok, Facebook, Instagram</b>' + (!T ? '' : short ? '<span class="bad">Not YouTube: under 3:00 it counts as a Short, and a Short over a minute gets blocked if the song has a Content ID claim</span>' : '<span class="bad">Over 3:00, so Instagram only shows it to people who already follow you</span>');
+  }
+  function soRender() {
+    const box = $('soList'); if (!box) return; if (!S.song) { box.innerHTML = '<div class="mv-dim" style="padding:10px">Pick a song above.</div>'; $('soCount').textContent = ''; $('soGo').disabled = true; return; }
+    const G = soGot(), ok = SOC.filter((j) => ['done', 'covered'].includes(soState(j))).length, miss = soMissing(); $('soCount').textContent = '(' + ok + ' of ' + SOC.length + ')';
+    box.innerHTML = SOC.map((j) => { const st = soState(j), g = G[j.k], h = j.cut && S.hooks.find((x) => x.type === j.cut);
+      return '<div class="so-r' + (st === 'done' || st === 'covered' ? ' done' : '') + '"><input type="checkbox" data-socheck="' + j.k + '"' + (st === 'done' || st === 'covered' ? ' checked' : '') + (st === 'covered' || st === 'waits' ? ' disabled' : '') + ' title="Check it off by hand if you made it somewhere else"><span class="so-n">' + (j.fmt === '16' ? '16\u00d79' : '9\u00d716') + (j.viz ? ' Visualizer' : ' Lyric') + '</span><span class="so-l">' + (j.cut ? HK[j.cut].name.slice(0, 4) : 'Full') + '</span><span class="so-t">' + soWhere(j)
+        + '<br>' + (st === 'covered' || st === 'waits' ? 'The whole song fits, so the full one covers this' : st === 'moved' ? '<span class="bad">You moved this cut since it was made. Make it again</span>' : g ? (g.file ? esc(g.file) + (g.mb ? ' \u00b7 ' + g.mb + ' MB' : '') : 'Checked off by hand') : h ? 'From ' + fmtS(h.start) + ' to ' + fmtS(h.start + h.len) : '') + '</span>'
+        + (h && st !== 'covered' && st !== 'waits' ? '<button class="btn btn-ghost mv-sm" data-somove="' + j.cut + '">Move</button>' : '') + (st === 'covered' || st === 'waits' ? '' : '<button class="btn btn-ghost mv-sm" data-somake="' + j.k + '"' + (S.rec || S.auto ? ' disabled' : '') + '>' + (g ? 'Make again' : 'Make') + '</button>') + '</div>'; }).join('');
+    const mins = Math.ceil(miss.reduce((a, j) => a + (j.cut ? HK[j.cut].len : hkTotal() || 200) + 6, 0) / 60); $('soGo').disabled = !miss.length || !!S.rec || !!S.auto; $('soGo').textContent = !miss.length ? 'All made' : miss.length === SOC.length ? 'Make all ' + SOC.length : 'Make the ' + miss.length + ' missing'; $('soNote').textContent = miss.length ? 'About ' + mins + ' minutes. Keep this tab showing while it works.' : '';
+  }
+  // the best 59 seconds and the best 2:19, scored the same way as hooks. Only fills in what isn't there, so a cut you moved stays put.
+  function pickCuts() {
+    const T = hkTotal(); if (!S.song || !T) return; const cm = hkChorusMap(), secs = sectionsOf(), starts = secs.map((x) => x.s), first = S.lines.length ? S.lines[0].start : 0, hooks = secs.filter((x) => secKind(x.name) === 'chorus').map((x) => { const L = S.lines.find((y) => y.start >= x.s - 0.1); return L ? L.start - 0.3 : x.s; });
+    ['cut59', 'cut219'].forEach((type) => {
+      const d = HK[type]; if (T <= d.max || S.hooks.some((h) => h.type === type)) return; const cs = new Set(hkSnaps()); if (cs.size < 4) for (let t = 0; t < T; t += 4) cs.add(t); let best = null;
+      cs.forEach((s) => { for (let L = d.sMin; L <= d.sMax + 0.001; L += type === 'cut59' ? 0.5 : 1.5) { const v = hkScore(s, L, cm, starts, first, hooks) + 0.002 * (L - d.sMin); if (v > -5 && (!best || v > best.v)) best = { v: v, s: s, len: L }; } });
+      if (!best) best = { s: Math.max(0, Math.min(first - 0.3, T - d.len)), len: d.len }; S.hooks.push({ id: ++_uid, type: type, start: r10(best.s), len: r10(best.len), n: 1, on: true });
+    });
+  }
+  async function soLoad() { if (!ready) { try { ready = JSON.parse(B().b64decode((await B().gh(P(READY))).content)); } catch (e) { ready = /not found/i.test(e.message) ? {} : null; } } await soScan(); soRender(); }
+  function soMark(k, v) { if (!S.song) return; const id = S.song.id; (pend[id] = pend[id] || {})[k] = v && Object.assign({ at: new Date().toISOString() }, v); soRender(); if (!S.auto) soFlush(); }
+  // one save at a time, on top of the newest copy, so two computers can't wipe each other out
+  function soFlush() { if (!Object.keys(pend).length) return; flushing = (flushing || Promise.resolve()).then(async () => {
+    const now = pend; if (!Object.keys(now).length) return; pend = {};
+    for (let n = 0; ; n++) { try { let all = {}, sha; try { const f = await B().gh(P(READY)); sha = f.sha; all = JSON.parse(B().b64decode(f.content)); } catch (e) { if (!/not found/i.test(e.message)) throw e; }
+      Object.keys(now).forEach((id) => { const g = all[id] = all[id] || {}; Object.keys(now[id]).forEach((k) => { if (now[id][k]) g[k] = now[id][k]; else delete g[k]; }); }); const body = { message: 'Videos made: ' + Object.keys(now).join(', '), content: B().b64encode(JSON.stringify(all, null, 1)) }; if (sha) body.sha = sha; ready = all; await B().gh(P(READY), { method: 'PUT', body: body }); soRender(); return;
+    } catch (e) { if (n > 3) { Object.keys(now).forEach((id) => { pend[id] = Object.assign({}, now[id], pend[id]); }); toast('Couldn\u2019t save the checklist: ' + e.message, true); return; } await wait(1200); } } }); }
+  // videos already sitting in the song's folder check themselves off
+  async function soScan() {
+    if (!S.dir || !S.song || !ready) return; const song = S.song, G = soGot(), found = {}; try {
+      const look = async (dir, sub) => { for await (const [name, fh] of dir.entries()) { if (fh.kind !== 'file' || name.indexOf(song.id + '-') !== 0) continue; SOC.forEach((j) => { const mid = (j.viz ? 'visualizer' : 'lyric') + (j.cut ? '-' + HK[j.cut].cut : '') + '-' + (j.fmt === '16' ? '16x9' : '9x16'); if (!!j.cut === !!sub && new RegExp('^-' + mid + '(-v\\d+)?\\.(mp4|webm)$').test(name.slice(song.id.length))) (found[j.k] = found[j.k] || []).push([fh, (sub ? sub + '/' : '') + name]); }); } };
+      await look(S.dir, ''); try { await look(await S.dir.getDirectoryHandle('Social'), 'Social'); } catch (e) { /* no cuts yet */ }
+      for (const k of Object.keys(found)) { if (G[k]) continue; let b = null; for (const [fh, n] of found[k]) { const f = await fh.getFile(); if (!b || f.lastModified > b[0].lastModified) b = [f, n]; } if (S.song !== song) return; if (b[0].size > 1e6) (pend[song.id] = pend[song.id] || {})[k] = { at: new Date(b[0].lastModified).toISOString(), file: b[1], mb: Math.round(b[0].size / 1048576) }; }
+    } catch (e) { /* folder went away */ } soRender(); soFlush();
+  }
+  async function soMake(jobs) {
+    if (!jobs.length || S.rec || S.auto) return; if (!S.song) return toast('Pick a song first', true); if (jobs.some((j) => !j.viz) && !S.lyricsOn) return toast('Lyric videos need \u201cWith lyrics\u201d turned on under Make video', true); if (jobs.some((j) => !j.viz) && !S.lines.length) return toast('Time the lyrics first', true);
+    if (window.showDirectoryPicker && !(await folderReady())) return toast('Pick the song folder first, so the videos have somewhere to land', true); // has to come right after the click
+    await hkAnalyze(); while (H.loading) await wait(200); pickCuts(); jobs = jobs.filter((j) => !j.cut || S.hooks.some((h) => h.type === j.cut)); if (!jobs.length) return toast('The whole song fits, so the full one covers it'); soRender();
+    $('soMsg').textContent = ''; const p = makeSet(jobs.map((j) => ({ viz: j.viz, fmt: j.fmt, cut: j.cut, key: j.cut ? j.k : '' }))); soRender(); await p; $('soMsg').innerHTML = $('mvRenderMsg').innerHTML; soRender();
   }
 
   // ---------- wiring ----------
@@ -2886,6 +2950,10 @@
     document.querySelectorAll('#view-mkvideo [data-hkadd]').forEach((b) => { b.onclick = () => hkAdd(b.dataset.hkadd); });
     $('hkSuggest').onclick = hkSuggest;
     $('hkGo').onclick = hkMake;
+    $('soGo').onclick = () => soMake(soMissing());
+    $('soList').addEventListener('click', (e) => { const m = e.target.closest('[data-somake]'), v = e.target.closest('[data-somove]'); if (m) soMake([SOC.find((x) => x.k === m.dataset.somake)]); if (v) { const h = S.hooks.find((x) => x.type === v.dataset.somove); hkMode('hooks'); if (h) { H.sel = h.id; hkRenderList(); hkDraw(); } } });
+    $('soList').addEventListener('change', (e) => { const c = e.target.closest('[data-socheck]'); if (!c) return; soMark(c.dataset.socheck, c.checked ? { file: '', byHand: true } : null); soFlush(); });
+    $('hkList').addEventListener('click', (e) => { const a = e.target.closest('[data-hkauto]'); if (!a) return; e.stopImmediatePropagation(); const h = hkById(a.dataset.hkauto); S.hooks = S.hooks.filter((x) => x !== h); pickCuts(); S.dirty = true; const n = S.hooks.find((x) => x.type === h.type); H.sel = n ? n.id : null; hkRenderList(); hkDraw(); });
     $('hkCancel').onclick = () => { if (H.queue) H.queue.cancel = true; if (S.rec) { S.rec.cancel = true; finishRender(); } };
     $('hkSave').onclick = saveSetup;
     ['hk16', 'hk9'].forEach((id) => { $(id).onchange = hkRenderList; });
@@ -2939,6 +3007,7 @@
         if (h && (e.code === 'Delete' || e.code === 'Backspace')) { e.preventDefault(); S.hooks = S.hooks.filter((x) => x !== h); H.sel = null; S.dirty = true; hkRenderList(); hkDraw(); return; }
         if (e.code === 'Enter' || e.code === 'NumpadEnter') return;   // Enter stamps lyric lines - not on the Hooks tab
       }
+      if (H.mode === 'social') return;
       if (e.code === 'Enter' || e.code === 'NumpadEnter') {
         const btn = e.target && e.target.closest ? e.target.closest('button') : null;
         if (btn && !btn.closest('#mvLines, #mvTsBar')) return; // Enter on other buttons keeps its normal meaning
@@ -2992,5 +3061,5 @@
   // a random song was added, changed (or taken out) while Make Video already had its list
   function songChanged(song, id) { if (!S.songs) return; const i = S.songs.findIndex((x) => x.id === id); if (i >= 0) S.songs.splice(i, 1); if (song) S.songs.push(song); if (S.song && S.song.id === id && song) S.song = song; if (built) { const a = $('mvArtist').value, v = $('mvSong').value; $('mvArtist').length = 1; fillArtists(); $('mvArtist').value = a; if (a) { fillSongs(); $('mvSong').value = v; } } }
   async function openSong(id) { for (let i = 0; i < 100 && !S.songs; i++) await wait(100); const s = (S.songs || []).find((y) => y.id === id); if (!s) return toast('That song isn\u2019t in the list yet. Refresh and try again', true); $('mvArtist').value = s.artistId; fillSongs(); $('mvSong').value = id; await pickSong(id); }
-  window.MV = { songChanged: songChanged, openSong: openSong, openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4, _box: boxNow };
+  window.MV = { songChanged: songChanged, openSong: openSong, openWords: openWords, onShow: onShow, _state: S, _hk: H, _buildLines: buildLines, _dbx: dbx, _serialize: tsSerialize, flatWords: flatWords, splitLine: splitLine, _derive: deriveLines, _parse: parseEvents, _story: storyTimes, _draw: drawFrame, _secs: sectionsOf, _segs: segsFor, _sheet: sheetSections, _audio: audio, _defrag: defragMp4, _box: boxNow, _so: { list: SOC, state: soState, make: soMake, pick: pickCuts, load: soLoad, ready: () => ready } };
 })();
