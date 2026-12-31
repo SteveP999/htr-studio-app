@@ -2354,14 +2354,15 @@
     standard: { name: 'Standard', short: 'S', len: 30, lo: 22, hi: 40, sMin: 26, sMax: 34, color: '#ff6a4d', count: 4, gap: 10, ov: 0.5 },
     extended: { name: 'Extended', short: 'E', len: 45, lo: 40, hi: 75, sMin: 45, sMax: 60, color: '#58b7ff', count: 2, gap: 18, ov: 0.4 },
     // the cuts every song gets for the Social set. 59 and 2:19 sit a hair under the platform limits, because a recording always runs a few tenths long
-    cut15: { name: '0:15 cut', short: '15', len: 15, lo: 8, hi: 15, sMin: 11, sMax: 15, max: 15, color: '#8fe0b8', cut: '0m15' },
+    cut10: { name: '0:10 hook', short: '10', len: 10, lo: 6, hi: 10, sMin: 8, sMax: 10, max: 10, color: '#f2a7d8', cut: '0m10' },
+    cut15: { name: '0:15 cut', short: '15', len: 15, lo: 8, hi: 15, sMin: 12, sMax: 15, max: 15, color: '#8fe0b8', cut: '0m15' },
     cut30: { name: '0:30 cut', short: '30', len: 30, lo: 20, hi: 30, sMin: 24, sMax: 30, max: 30, color: '#ff9d86', cut: '0m30' },
     cutalt: { name: 'Alternate', short: 'Alt', len: 30, lo: 20, hi: 30, sMin: 24, sMax: 30, max: 30, color: '#ffc7b8', cut: 'alt' },
     cut59: { name: '0:59 cut', short: '59', len: 58.5, lo: 40, hi: 58.5, sMin: 50, sMax: 58.5, max: 58.5, color: '#e6bd52', cut: '0m59' },
     cut219: { name: '2:19 cut', short: '2:19', len: 138.5, lo: 60, hi: 138.5, sMin: 115, sMax: 138.5, max: 138.5, color: '#c58bff', cut: '2m19' }
   };
   const HK_MIN = 3, HK_MAX = 120;
-  const HK_ORDER = ['quick', 'standard', 'extended', 'cut15', 'cut30', 'cutalt', 'cut59', 'cut219'], HK_HOOKS = HK_ORDER.slice(0, 3), isCut = (h) => !!HK[h.type].cut, hooksOnly = () => S.hooks.filter((h) => !isCut(h)), hkMax = (h) => HK[h.type].max || HK_MAX;
+  const HK_ORDER = ['quick', 'standard', 'extended', 'cut10', 'cut15', 'cut30', 'cutalt', 'cut59', 'cut219'], HK_HOOKS = HK_ORDER.slice(0, 3), isCut = (h) => !!HK[h.type].cut, hooksOnly = () => S.hooks.filter((h) => !isCut(h)), hkMax = (h) => HK[h.type].max || HK_MAX;
   const SEC_COL = { chorus: '#9a7424', pre: '#2b6f69', post: '#80582c', verse: '#34507f', bridge: '#62428c', intro: '#3b3b3b', outro: '#3b3b3b', inst: '#4f5c30', other: '#4a4a4a' };
   const H = { mode: 'lines', peaks: null, energy: null, forUrl: '', loading: false, sel: null, drag: null, play: null, queue: null, rects: [], base: null, baseKey: '', G: 74, v0: 0, v1: 0 };
   const hkById = (id) => S.hooks.find((h) => h.id === +id);
@@ -2742,15 +2743,15 @@
 
   // ---------- Social set: the same videos for every song, and a checklist of which ones exist ----------
   // What's made is kept for the whole label in data/video-ready.json: { <song id>: { <key>: { file, at, secs, mb, start, len, byHand } } }, so a planner can read it without opening each song.
-  const TALL = ['FB', 'IG', 'YT', 'TT', 'TH', 'PIN'], SOC = [
-    ['lyric-16-full'], ['lyric-9-full'], ['viz-16-full'], ['viz-9-full'], ['lyric-16-2m19', 'cut219', ['X']], ['viz-16-2m19', 'cut219', ['X']], ['lyric-9-0m59', 'cut59', TALL], ['viz-9-0m59', 'cut59', TALL], ['lyric-16-0m59', 'cut59', ['BSKY']],
-    ['lyric-9-0m30', 'cut30', TALL], ['lyric-9-alt', 'cutalt', TALL], ['viz-9-0m30', 'cut30', TALL], ['viz-9-0m15', 'cut15', TALL]].map(([k, cut, sites]) => ({ k: k, viz: k[0] === 'v', fmt: k.split('-')[1], cut: cut, sites: sites }));
+  const TALL = ['FB', 'IG', 'YT', 'TT', 'TH', 'PIN'], WIDE = ['FB', 'X', 'YT', 'BSKY'], SOC = [
+    ['lyric-16-full'], ['lyric-9-full'], ['viz-16-full'], ['viz-9-full'], ['lyric-16-2m19', 'cut219', ['X']], ['viz-16-2m19', 'cut219', ['X']], ['lyric-9-0m59', 'cut59', TALL], ['viz-9-0m59', 'cut59', TALL], ['lyric-16-0m59', 'cut59', WIDE], ['viz-16-0m59', 'cut59', WIDE],
+    ['lyric-16-0m30', 'cut30', WIDE], ['lyric-9-0m30', 'cut30', TALL], ['lyric-16-alt', 'cutalt', WIDE], ['lyric-9-alt', 'cutalt', TALL], ['viz-16-0m30', 'cut30', WIDE], ['viz-9-0m30', 'cut30', TALL], ['viz-16-0m15', 'cut15', WIDE], ['viz-9-0m15', 'cut15', TALL], ['lyric-16-hook', 'cut10', WIDE], ['lyric-9-hook', 'cut10', TALL]].map(([k, cut, sites]) => ({ k: k, viz: k[0] === 'v', fmt: k.split('-')[1], cut: cut, sites: sites }));
   const READY = 'data/video-ready.json'; let ready = null, pend = {}, flushing = null;
   const soGot = () => Object.assign({}, S.song && ready && ready[S.song.id], S.song && pend[S.song.id]);
   const soCovered = (j) => j.cut && hkTotal() && hkTotal() <= HK[j.cut].max; // the whole song already fits: the full one does the job
   function soState(j) { const G = soGot(), g = G[j.k]; if (!g) return !soCovered(j) ? '' : G[j.k.replace(/[^-]+$/, 'full')] ? 'covered' : 'waits'; const h = j.cut && S.hooks.find((x) => x.type === j.cut); return h && g.len != null && (Math.abs(g.start - h.start) > 0.05 || Math.abs(g.len - h.len) > 0.05) ? 'moved' : 'done'; }
   const soMissing = () => SOC.filter((j) => ['', 'moved'].includes(soState(j)));
-  const SITE = { FB: 'Facebook', X: 'X', IG: 'Instagram', YT: 'YouTube', TT: 'TikTok', TH: 'Threads', BSKY: 'Bluesky', PIN: 'Pinterest' }, soSites = (j, secs) => j.sites || sitesFor(j.fmt, secs), soKind = (j) => (j.viz ? 'Visualizer' : 'Lyric') + (j.cut === 'cutalt' ? ' Alt' : '');
+  const SITE = { FB: 'Facebook', X: 'X', IG: 'Instagram', YT: 'YouTube', TT: 'TikTok', TH: 'Threads', BSKY: 'Bluesky', PIN: 'Pinterest' }, soSites = (j, secs) => j.sites || sitesFor(j.fmt, secs), soKind = (j) => (j.viz ? 'Visualizer' : 'Lyric') + (j.cut === 'cutalt' ? ' Alt' : j.cut === 'cut10' ? ' Hook' : '');
   function soWhere(j) {
     const T = hkTotal(), h = j.cut && S.hooks.find((x) => x.type === j.cut), n = soSites(j, h ? h.len : j.cut ? HK[j.cut].len : T || 200), where = '<b>' + n.map((x) => SITE[x]).join(', ') + '</b>';
     return where + (j.cut || j.fmt === '16' || !T || n.includes('YT') ? '' : T <= 180 ? '<span class="bad">Not YouTube: under 3:00 it counts as a Short, and a Short over a minute gets blocked if the song has a Content ID claim</span>' : '<span class="bad">Over 3:00, so Instagram only shows it to people who already follow you</span>');
@@ -2768,7 +2769,7 @@
   function pickCuts() {
     const T = hkTotal(); if (!S.song || !T) return; const cm = hkChorusMap(), secs = sectionsOf(), starts = secs.map((x) => x.s), first = S.lines.length ? S.lines[0].start : 0, hooks = secs.filter((x) => secKind(x.name) === 'chorus').map((x) => { const L = S.lines.find((y) => y.start >= x.s - 0.1); return L ? L.start - 0.3 : x.s; });
     const sang = (a, b) => S.lines.filter((x) => x.start < b - 1 && vocalEnd(x) > a + 1).map((x) => x.text.toLowerCase());
-    ['cut15', 'cut30', 'cutalt', 'cut59', 'cut219'].forEach((type) => {
+    ['cut10', 'cut15', 'cut30', 'cutalt', 'cut59', 'cut219'].forEach((type) => {
       const d = HK[type], main = type === 'cutalt' && S.hooks.find((h) => h.type === 'cut30'), used = main ? new Set(sang(main.start, main.start + main.len)) : null; if (T <= d.max || S.hooks.some((h) => h.type === type)) return; const cs = new Set(hkSnaps()); if (cs.size < 4) for (let t = 0; t < T; t += 4) cs.add(t); let best = null;
       cs.forEach((s) => { for (let L = d.sMin; L <= d.sMax + 0.001; L += type === 'cut219' ? 1.5 : 0.5) { let v = hkScore(s, L, cm, starts, first, hooks) + 0.002 * (L - d.sMin); if (main) { const w = sang(s, s + L); if (s < main.start + main.len && s + L > main.start) v -= 1; if (w.length) v -= 0.6 * w.filter((x) => used.has(x)).length / w.length; else v -= 0.3; } /* the alternate sings something the teaser didn't */ if (v > -5 && (!best || v > best.v)) best = { v: v, s: s, len: L }; } });
       if (!best) best = { s: Math.max(0, Math.min(first - 0.3, T - d.len)), len: d.len }; S.hooks.push({ id: ++_uid, type: type, start: r10(best.s), len: r10(best.len), n: 1, on: true });
@@ -2785,7 +2786,7 @@
   // videos already sitting in the song's folder check themselves off
   async function soScan() {
     if (!S.dir || !S.song || !ready) return; const song = S.song, G = soGot(), found = {}, head = nameHead(); try {
-      const look = async (dir, sub) => { for await (const [name, fh] of dir.entries()) { if (fh.kind !== 'file' || (name.indexOf(song.id + '-') !== 0 && name.indexOf(head) !== 0)) continue; /* videos made before Dec 31, 2026 have the older names */ SOC.forEach((j) => { const wh = j.fmt === '16' ? '16x9' : '9x16', isNow = name.indexOf(head) === 0, rest = name.slice(isNow ? head.length : song.id.length); let ok; if (isNow) { const m = rest.match(/^(Lyric|Visualizer)( Alt)?-(16x9|9x16)-(\d+)m(\d\d)(-(FB|X|IG|YT|TT|TH|BSKY|PIN))*(-v\d+)?\.(mp4|webm)$/), t = m && +m[4] * 60 + +m[5]; ok = m && m[1] + (m[2] || '') === soKind(j) && m[3] === wh && (!j.cut || t >= HK[j.cut].lo - 1 && t <= HK[j.cut].hi + 1); } else ok = new RegExp('^-' + (j.viz ? 'visualizer' : 'lyric') + (j.cut ? '-' + HK[j.cut].cut : '') + '-' + wh + '(-v\\d+)?\\.(mp4|webm)$').test(rest); if (!!j.cut === !!sub && ok) (found[j.k] = found[j.k] || []).push([fh, (sub ? sub + '/' : '') + name]); }); } };
+      const look = async (dir, sub) => { for await (const [name, fh] of dir.entries()) { if (fh.kind !== 'file' || (name.indexOf(song.id + '-') !== 0 && name.indexOf(head) !== 0)) continue; /* videos made before Dec 31, 2026 have the older names */ SOC.forEach((j) => { const wh = j.fmt === '16' ? '16x9' : '9x16', isNow = name.indexOf(head) === 0, rest = name.slice(isNow ? head.length : song.id.length); let ok; if (isNow) { const m = rest.match(/^(Lyric|Visualizer)( Alt| Hook)?-(16x9|9x16)-(\d+)m(\d\d)(-(FB|X|IG|YT|TT|TH|BSKY|PIN))*(-v\d+)?\.(mp4|webm)$/), t = m && +m[4] * 60 + +m[5]; ok = m && m[1] + (m[2] || '') === soKind(j) && m[3] === wh && (!j.cut || t >= HK[j.cut].lo - 1 && t <= HK[j.cut].hi + 1); } else ok = new RegExp('^-' + (j.viz ? 'visualizer' : 'lyric') + (j.cut ? '-' + HK[j.cut].cut : '') + '-' + wh + '(-v\\d+)?\\.(mp4|webm)$').test(rest); if (!!j.cut === !!sub && ok) (found[j.k] = found[j.k] || []).push([fh, (sub ? sub + '/' : '') + name]); }); } };
       await look(S.dir, ''); try { await look(await S.dir.getDirectoryHandle('Social'), 'Social'); } catch (e) { /* no cuts yet */ }
       for (const k of Object.keys(found)) { if (G[k]) continue; let b = null; for (const [fh, n] of found[k]) { const f = await fh.getFile(); if (!b || f.lastModified > b[0].lastModified) b = [f, n]; } if (S.song !== song) return; if (b[0].size > 1e6) (pend[song.id] = pend[song.id] || {})[k] = { at: new Date(b[0].lastModified).toISOString(), file: b[1], mb: Math.round(b[0].size / 1048576) }; }
     } catch (e) { /* folder went away */ } soRender(); soFlush();
