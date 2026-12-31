@@ -47,6 +47,7 @@
   header .spacer { flex: 1; }
   header .who { color: var(--muted); font-size: 13px; }
   nav { display: flex; gap: 4px; padding: 10px 22px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+  @media (max-width: 760px) { nav { overflow-x: auto; padding-left: 12px; } nav button { white-space: nowrap; flex: none; } }
   nav button { background: transparent; color: var(--muted); padding: 10px 18px; font-size: 15px; font-weight: 600; border-radius: 8px 8px 0 0; }
   nav button.active { background: var(--bg); color: var(--cream); border: 1px solid var(--line); border-bottom-color: var(--bg); }
   main { max-width: 1060px; margin: 0 auto; padding: 26px 22px 80px; }
@@ -164,6 +165,7 @@
     <button id="grp-artists" class="active" onclick="window.showGroup('artists')">Artists</button>
     <button id="grp-publishing" onclick="window.showGroup('publishing')">Publishing</button>
     <button id="grp-videos" onclick="window.showGroup('videos')">Videos</button>
+    <button id="grp-social" onclick="window.showGroup('social')">Social Media Planner</button>
     <button id="grp-radio" onclick="window.showGroup('radio')">Radio</button>
     <button id="grp-admin" onclick="window.showGroup('admin')">Admin</button>
   </nav>
@@ -647,6 +649,9 @@
 
     <!-- ============ MAKE VIDEO (built by make-video.js) ============ -->
     <section id="view-mkvideo" class="hidden"></section>
+
+    <!-- ============ SOCIAL MEDIA PLANNER (built by social-planner.js) ============ -->
+    <section id="view-social" class="hidden"></section>
 
     <!-- ============ MASTERING (built by mastering.js) ============ -->
     <section id="view-master" class="hidden"></section>
@@ -1475,10 +1480,11 @@ window.uiConfirm = function (message) {
     artists:    [['artists', 'Roster'], ['extras', 'Song Extras'], ['newartist', 'New Artist'], ['random', 'Random Song'], ['editartist', 'Edit Artist']],
     publishing: [['bmicat', 'Song Catalog'], ['master', 'Mastering']],
     videos:     [['lyrics', 'Lyric Timestamps'], ['mkvideo', 'Make Video'], ['looks', 'Visualizer Looks'], ['polls', 'Song Polls'], ['picks', 'Pick a Take']],  // 'video' (Music Video bible) parked Sep 2026
+    social:     [['social', 'Social Media Planner']],  // social-planner.js
     radio:      [['radio', 'Stations'], ['top20', 'Top 20']],
     admin:      [['dashboard', 'Dashboard & Runs'], ['tools', 'Local Tools']],
   };
-  const ALL_VIEWS = ['dashboard', 'artists', 'newartist', 'addsong', 'extras', 'editartist', 'radio', 'top20', 'lyrics', 'mkvideo', 'video', 'polls', 'picks', 'random', 'bmicat', 'master', 'tools'];
+  const ALL_VIEWS = ['dashboard', 'artists', 'newartist', 'addsong', 'extras', 'editartist', 'radio', 'top20', 'lyrics', 'mkvideo', 'video', 'polls', 'picks', 'random', 'social', 'bmicat', 'master', 'tools'];
   let curGroup = 'artists';
 
   function groupOf(view) {
@@ -1514,6 +1520,7 @@ window.uiConfirm = function (message) {
     if (name === 'video' && !vidLoaded) window.loadVideo();
     if ((name === 'mkvideo' || name === 'looks') && window.MV) window.MV.onShow(name === 'looks');
     if (name === 'master' && window.MS) window.MS.onShow();
+    if (name === 'social' && window.SP) window.SP.onShow();
     if (name === 'picks' && window.PK) window.PK.onShow();
     if (window.RS) { if (name === 'random') window.RS.onShow(); else window.RS.stop(); }
     if (name === 'polls' && !pollsLoaded) window.loadPolls();
@@ -1523,7 +1530,7 @@ window.uiConfirm = function (message) {
   };
 
   function applyLyricsOnly() {
-    ['artists', 'radio', 'publishing', 'admin'].forEach((g) => {
+    ['artists', 'social', 'radio', 'publishing', 'admin'].forEach((g) => {
       const b = $('grp-' + g); if (b) b.classList.add('hidden');
     });
     // co-writers experiment with Suno / uploaded files, not the label's catalog
@@ -6462,12 +6469,13 @@ window.uiConfirm = function (message) {
 </script>
 
 <script src="visualizer.js?v=20261227-screens"></script>
-<script src="make-video.js?v=20261231-names"></script>
+<script src="make-video.js?v=20261231-plan"></script>
 <script src="vendor/ffmpeg/ffmpeg.js"></script>
 <script src="vendor/ffmpeg/util.js"></script>
 <script src="mastering.js?v=20261230-pick"></script>
 <script src="pick-a-take.js?v=20261230"></script>
 <script src="random-song.js?v=20261230-move"></script>
+<script src="social-planner.js?v=20261231"></script>
 
 <!-- Firebase (Song Polls) — separate ES module; bridges to window.HTRPoll -->
 <script type="module">
