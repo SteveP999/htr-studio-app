@@ -3008,8 +3008,8 @@
     });
     hl.addEventListener('change', (e) => {
       // typing a start keeps the end where it is (it's a trim, not a move); typing an end trims the end
-      const tt = e.target.closest('[data-hkt]'); if (tt) { const h = hkById(tt.dataset.hkt), v = parseT(tt.value); if (h && v != null) { hkSetStart(h, v); H.sel = h.id; if (audio.paused) audio.currentTime = h.start; } hkRenderList(); hkDraw(); return; }
-      const te = e.target.closest('[data-hke]'); if (te) { const h = hkById(te.dataset.hke), v = parseT(te.value); if (h && v != null) { hkSetEnd(h, v); H.sel = h.id; } hkRenderList(); hkDraw(); return; }
+      const tt = e.target.closest('[data-hkt]'); if (tt) { const h = hkById(tt.dataset.hkt), v = parseT(tt.value); if (h && v != null) { const z = h.start + h.len; if (v > z - HK_MIN || v < z - hkMax(h)) hkSet(h, v, null); else hkSetStart(h, v); /* a start far from here moves the whole cut; a near one only trims it */ H.sel = h.id; if (audio.paused) audio.currentTime = h.start; } hkRenderList(); hkDraw(); return; }
+      const te = e.target.closest('[data-hke]'); if (te) { const h = hkById(te.dataset.hke), v = parseT(te.value); if (h && v != null) { if (v < h.start + HK_MIN || v > h.start + hkMax(h)) hkSet(h, v - h.len, null); else hkSetEnd(h, v); H.sel = h.id; } hkRenderList(); hkDraw(); return; }
       const on = e.target.closest('[data-hkon]'); if (on) { const h = hkById(on.dataset.hkon); if (h) { h.on = on.checked; S.dirty = true; } hkRenderList(); hkDraw(); }
     });
     hl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.stopPropagation(); e.target.blur(); } });
