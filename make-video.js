@@ -2330,7 +2330,9 @@
     }
     return name;
   }
+  const inSocial = () => !!S.dir && /^social$/i.test(S.dir.name); // you picked a folder that's already called Social: don't make another one inside it
   async function saveBlob(blob, name, sub) {
+    if (sub === 'Social' && inSocial()) sub = '';
     if (S.dir) {
       try {
         const dir = sub ? await S.dir.getDirectoryHandle(sub, { create: true }) : S.dir;
@@ -2792,7 +2794,7 @@
   async function soScan() {
     if (!S.dir || !S.song || !ready) return; const song = S.song, G = soGot(), found = {}, head = nameHead(); try {
       const look = async (dir, sub) => { for await (const [name, fh] of dir.entries()) { if (fh.kind !== 'file' || (name.indexOf(song.id + '-') !== 0 && name.indexOf(head) !== 0)) continue; /* videos made before Dec 31, 2026 have the older names */ SOC.forEach((j) => { const wh = j.fmt === '16' ? '16x9' : '9x16', isNow = name.indexOf(head) === 0, rest = name.slice(isNow ? head.length : song.id.length); let ok; if (isNow) { const m = rest.match(/^(Lyric|Visualizer)( Alt| Hook)?-(16x9|9x16)-(\d+)m(\d\d)(-(FB|X|IG|YT|TT|TH|BSKY|PIN))*(-v\d+)?\.(mp4|webm)$/), t = m && +m[4] * 60 + +m[5]; ok = m && m[1] + (m[2] || '') === soKind(j) && m[3] === wh && (!j.cut || t >= HK[j.cut].lo - 1 && t <= HK[j.cut].hi + 1); } else ok = new RegExp('^-' + (j.viz ? 'visualizer' : 'lyric') + (j.cut ? '-' + HK[j.cut].cut : '') + '-' + wh + '(-v\\d+)?\\.(mp4|webm)$').test(rest); if (!!j.cut === !!sub && ok) (found[j.k] = found[j.k] || []).push([fh, (sub ? sub + '/' : '') + name]); }); } };
-      await look(S.dir, ''); try { await look(await S.dir.getDirectoryHandle('Social'), 'Social'); } catch (e) { /* no cuts yet */ }
+      await look(S.dir, ''); if (inSocial()) await look(S.dir, 'Social'); try { await look(await S.dir.getDirectoryHandle('Social'), 'Social'); } catch (e) { /* no cuts yet */ }
       for (const k of Object.keys(found)) { if (G[k]) continue; let b = null; for (const [fh, n] of found[k]) { const f = await fh.getFile(); if (!b || f.lastModified > b[0].lastModified) b = [f, n]; } if (S.song !== song) return; if (b[0].size > 1e6) (pend[song.id] = pend[song.id] || {})[k] = { at: new Date(b[0].lastModified).toISOString(), file: b[1], mb: Math.round(b[0].size / 1048576) }; }
     } catch (e) { /* folder went away */ } soRender(); soFlush();
   }
