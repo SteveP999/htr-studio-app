@@ -2184,7 +2184,8 @@
     setRenderMsg('Finishing \u2014 repairing the video file so it seeks and thumbnails correctly...');
     for (const r of R.list) {
       let blob = await withDuration(new Blob(r.chunks, { type: R.mime.split(';')[0] }), R.recorded);
-      blob = await remuxMp4(blob); const short = blob._secs != null && R.recorded - blob._secs > 3 ? 'it came out ' + fmtS(blob._secs) + ' long instead of ' + fmtS(R.recorded) : '';
+      blob = await remuxMp4(blob); // the picture has to run the whole way; the sound only as far as the song, since the album art and logo play on after it
+      const less = (have, want) => have != null && want - have > 3, short = less(blob._secs, R.recorded) ? 'it came out ' + fmtS(blob._secs) + ' long instead of ' + fmtS(R.recorded) : less(blob._aud, R.recorded - (R.hold || 0)) ? 'the sound stops at ' + fmtS(blob._aud) + ' instead of ' + fmtS(R.recorded - (R.hold || 0)) : '';
       if (short && S.auto && !S.auto.again) { if (R.done) R.done({ fail: short }); hkRenderList(); return; }
       const secs = blob._secs || R.recorded; let name = (R.names ? R.names[r.fmt] : videoName((R.viz ? 'Visualizer' : R.lyrics ? 'Lyric' : 'No Lyrics') + (R.viz && !R.lyrics ? ' No Lyrics' : ''), r.fmt, secs) + (R.limit ? '-test' : '')) + '.' + R.ext;
       if (!R.names && !R.limit) name = await freeName(name); // a finished video never lands on top of an older one
@@ -2306,7 +2307,7 @@
           box('stsc', w32([0, stsc.length / 3].concat(stsc))), box('stsz', w32([0, 0, t.S.length].concat(t.S.map((e) => e.n)))), box('stco', w32([0, t.C.length].concat(t.C.map((c) => c.o + shift))))))));
     }));
     const ftyp = box('ftyp', new TextEncoder().encode('isom\u0000\u0000\u0002\u0000isomiso2avc1mp41')), head = ftyp.length + moov(0).length + 8, mdat = w32([len + 8, 0x6d646174]);
-    const out = new Blob([ftyp, moov(head), mdat].concat(parts.map((x) => blob.slice(x[0], x[1]))), { type: 'video/mp4' }); out._secs = Math.min.apply(null, L.map((t) => (t.wait / mScale) + t.len / t.scale)); return out;
+    const out = new Blob([ftyp, moov(head), mdat].concat(parts.map((x) => blob.slice(x[0], x[1]))), { type: 'video/mp4' }); const long = (X) => (X.length ? Math.max.apply(null, X.map((t) => t.wait / mScale + t.len / t.scale)) : null); out._secs = long(L.filter((t) => t.video)) || long(L); out._aud = long(L.filter((t) => !t.video)); return out;
   }
   async function remuxMp4(blob) {
     if (!/mp4/.test(blob.type)) return blob;
